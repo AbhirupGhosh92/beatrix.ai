@@ -62,6 +62,9 @@ function limits(config: BlogConfig) {
     maxImageBytes: config.maxImageBytes,
     maxImagesPerPost: config.maxImagesPerPost,
     maxImageUrlLength: config.maxImageUrlLength,
+    embedHosts: config.embedHosts,
+    maxEmbedsPerPost: config.maxEmbedsPerPost,
+    maxEmbedUrlLength: config.maxEmbedUrlLength,
     maxPostsPerAuthor: config.maxPostsPerAuthor,
     excerptLength: config.excerptLength,
   }

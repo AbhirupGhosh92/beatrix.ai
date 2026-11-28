@@ -18,6 +18,12 @@ export interface BlogConfig {
   maxImagesPerPost: number
   /** Characters of an image URL (https) in a post. */
   maxImageUrlLength: number
+  /** Hostnames (lowercase, no scheme/path/port/wildcard) whose embeds a post may hold; empty means embeds off. */
+  embedHosts: string[]
+  /** Embeds one post may hold (0 turns embeds off). */
+  maxEmbedsPerPost: number
+  /** Characters of an embed address. */
+  maxEmbedUrlLength: number
   /** Safety limit on drafts plus published posts of one author, not a product cap. */
   maxPostsPerAuthor: number
   /** Length of the excerpt stored with a post. */
@@ -42,6 +48,8 @@ export interface PublicBlogConfig {
   writeRoles: Role[]
   /** Lets the comment box show a live counter. */
   maxCommentLength: number
+  /** Lets the author's view render embeds. */
+  embedHosts: string[]
   home: { heading: string; intro: string }
 }
 
@@ -55,6 +63,8 @@ export const BLOG_LIMITS = {
   maxImageBytes: { min: 1, max: 5_242_880 },
   maxImagesPerPost: { min: 0, max: 50 },
   maxImageUrlLength: { min: 20, max: 8000 },
+  maxEmbedsPerPost: { min: 0, max: 20 },
+  maxEmbedUrlLength: { min: 20, max: 8000 },
   maxPostsPerAuthor: { min: 1, max: 2000 },
   excerptLength: { min: 20, max: 500 },
   maxCommentLength: { min: 50, max: 5000 },
@@ -76,6 +86,9 @@ export interface BlogEditorConfig {
   maxImageBytes: number
   maxImagesPerPost: number
   maxImageUrlLength: number
+  embedHosts: string[]
+  maxEmbedsPerPost: number
+  maxEmbedUrlLength: number
   /** Characters of one comment (optional until the editor config route forwards it). */
   maxCommentLength?: number
   /** Whether the caller is an admin (may list every author's posts). */
