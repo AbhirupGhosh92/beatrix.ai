@@ -17,6 +17,9 @@ export async function GET(request: NextRequest) {
       maxImageBytes: config.maxImageBytes,
       maxImagesPerPost: config.maxImagesPerPost,
       maxImageUrlLength: config.maxImageUrlLength,
+      embedHosts: config.embedHosts,
+      maxEmbedsPerPost: config.maxEmbedsPerPost,
+      maxEmbedUrlLength: config.maxEmbedUrlLength,
       isAdmin: guard.role === 'admin',
     }
     return NextResponse.json(body, { headers: NO_STORE })
