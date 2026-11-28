@@ -13,6 +13,7 @@ import {
 } from '../../lib/blogDoc.ts'
 import { readableInk } from '../../lib/blogColor.ts'
 import { presetClass } from '../../lib/blogColorPresets.ts'
+import { embedReferrerPolicy } from '../../lib/blogEmbedPolicy.ts'
 import type { BlogMark, BlogNode } from '../../lib/blogDoc.ts'
 import BlogPreview from './BlogPreview.tsx'
 
@@ -62,7 +63,7 @@ function renderEmbed(key: string, src: unknown, embedHosts: string[] | undefined
           src={src}
           title={info.title}
           sandbox={info.builtIn ? EMBED_SANDBOX : EMBED_SANDBOX_GENERIC}
-          referrerPolicy="no-referrer"
+          referrerPolicy={embedReferrerPolicy(info.id)}
           loading="lazy"
           allow="fullscreen; picture-in-picture; encrypted-media"
           allowFullScreen

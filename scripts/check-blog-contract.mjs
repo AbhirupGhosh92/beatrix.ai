@@ -841,5 +841,20 @@ assert.equal(docs.get('allowed_emails/blank@x.dev').role, 'reader', 'a new user 
   assert.equal(validateDoc(doc(emb(canon))).content.length, 1, 'no host list on a read: nothing is refused for its host')
   assert.throws(() => validateDoc(doc(emb(canon)), { embedHosts: [] }), /not allowed/)
 }
+// embed referrer policy (spec "Safe embed rendering", YouTube plays): only YouTube sends the site origin
+{
+  const { EMBED_PROVIDERS, embedProvider } = await import(path.join(root, 'src', 'lib', 'blogDoc.ts'))
+  const { embedReferrerPolicy } = await import(path.join(root, 'src', 'lib', 'blogEmbedPolicy.ts'))
+  const ids = EMBED_PROVIDERS.map((pr) => pr.id)
+  assert.ok(ids.includes('youtube'), 'the provider table still has YouTube')
+  for (const id of ids) {
+    assert.equal(embedReferrerPolicy(id), id === 'youtube' ? 'strict-origin-when-cross-origin' : 'no-referrer', `policy of ${id}`)
+  }
+  assert.equal(embedReferrerPolicy('generic'), 'no-referrer', 'an admin-added host never sends a referrer')
+  assert.equal(embedReferrerPolicy('unknown-or-tampered'), 'no-referrer', 'anything unknown defaults to no referrer')
+  // the id the renderer passes comes from the re-parsed address, so a YouTube embed gets YouTube's policy and a generic one does not
+  assert.equal(embedReferrerPolicy(embedProvider('https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ').id), 'strict-origin-when-cross-origin')
+  assert.equal(embedReferrerPolicy(embedProvider('https://example.org/player').id), 'no-referrer')
+}
 
 console.log('blog contract: OK')

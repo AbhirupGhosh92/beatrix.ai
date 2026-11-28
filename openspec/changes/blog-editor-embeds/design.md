@@ -34,7 +34,7 @@ Stored `src` is always rebuilt from parsed parts, never kept as typed, so extra 
 
 ### D5. Rendering (reader, author view, public page)
 `BlogContent` takes `embedHosts?: string[]`. For an `embed` it re-parses `src` (D2), checks the provider is enabled by the list, and renders:
-`<div class="blog-embed blog-embed-<size>"><iframe src={src} title={fixed lookup} sandbox="allow-scripts allow-same-origin allow-presentation allow-popups allow-popups-to-escape-sandbox" (a generic admin-added host: the same without allow-same-origin) referrerPolicy="no-referrer" loading="lazy" allow="fullscreen; picture-in-picture; encrypted-media" allowFullScreen /></div>`.
+`<div class="blog-embed blog-embed-<size>"><iframe src={src} title={fixed lookup} sandbox="allow-scripts allow-same-origin allow-presentation allow-popups allow-popups-to-escape-sandbox" (a generic admin-added host: the same without allow-same-origin) referrerPolicy={embedReferrerPolicy(provider id)} (no-referrer except YouTube) loading="lazy" allow="fullscreen; picture-in-picture; encrypted-media" allowFullScreen /></div>`.
 No `allow-top-navigation`, `allow-forms`, `allow-modals`, camera, microphone, geolocation or autoplay. `allow-scripts` with `allow-same-origin` is acceptable only for the built-in providers (see Risks); `allow-popups-to-escape-sandbox` lets "watch on" links open normally. The size class comes from a `Map` by provider (`video` 16:9, `audio` fixed height, `tall`, `map`), never from stored text. If `embedHosts` is undefined (config unreadable), the host is no longer listed or `src` fails to parse, it renders `<p class="blog-embed-link"><a href={src} target="_blank" rel="noopener noreferrer nofollow ugc">...</a></p>` when `src` is a valid https address, else nothing. Wide iframes never cause horizontal scroll (`max-width: 100%`).
 
 ### D6. Editor
@@ -45,7 +45,8 @@ No change. Iframes are allowed by default because the site sets no CSP and no `X
 
 ## Risks / Trade-offs
 
-- **YouTube and `no-referrer`.** YouTube's player has returned "Video player configuration error 153" for embeds that send no Referer. The spec says the iframe sends no referrer. The Builder tests YouTube with `referrerPolicy="no-referrer"` on a real network; if it fails, **stop and tell the Architect** (the fallback is `strict-origin-when-cross-origin` for YouTube only, which discloses the site's origin to YouTube and contradicts the proposal wording, so the PO and owner decide).
+- **YouTube and `no-referrer` (resolved by test and owner decision).** On a real network, headless Chrome with the exact iframe markup and `referrerPolicy="no-referrer"` showed YouTube's "Video player configuration error 153" ("Watch video on YouTube") and did not play; the same public video with `strict-origin-when-cross-origin` (control on a throwaway page) loaded and showed its play button, so the referrer policy is the cause. The owner approved the fallback and the spec now says so: YouTube embeds send only the site's origin (never a path or query), every other provider and every admin-added host stays `no-referrer`. The policy lives in one lookup keyed by provider id (`src/lib/blogEmbedPolicy.ts`, `embedReferrerPolicy`), chosen from the re-parsed address, never from stored text, and `check:blog` asserts that only YouTube differs.
+- **Provider live status.** Verified loading with no referrer on a real network: Vimeo and Spotify. Not verified live: SoundCloud (the player shell loaded, the waveform was empty at capture), Loom (a fake id was used), Google Maps (no real `pb` value) and CodePen (a broken frame under both policies; a curl returned 403 with `x-frame-options: SAMEORIGIN` from Cloudflare, which may be a bot challenge, so a normal-browser retry is needed; if CodePen cannot be framed it must not ship in the default list, which is an owner decision).
 - **Provider markup changes** (a provider changes its embed path) break that provider's embeds into links (fail safe); the table is one place to fix.
 - **Privacy:** providers see readers' requests (their cookies and tracking); YouTube goes through the `nocookie` host. Stated in the proposal; the admin controls the list.
 - **`allow-scripts` + `allow-same-origin`** is used only for the built-in providers (fixed, known third-party origins: cross-origin to the site, so no access to the site's DOM or cookies, and the players need their own storage). An admin-added generic host gets the sandbox **without** `allow-same-origin`, so even a host that turned out to be the site's own origin could not reach the site.
@@ -57,5 +58,5 @@ None. Old posts have no `embed` nodes; a post saved with embeds is not readable 
 
 ## Open questions (for the PO)
 
-1. The YouTube referrer risk above: acceptable to decide after the Builder's real-network test?
+1. (Answered: YouTube-only `strict-origin-when-cross-origin`, see Risks.)
 2. The default `embedHosts` entry `google.com` enables only the Maps embed path (the Maps provider), not other Google pages; confirm that naming is acceptable for the admin.
