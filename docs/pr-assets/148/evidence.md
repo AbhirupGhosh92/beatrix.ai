@@ -24,6 +24,14 @@ Tester: typecheck, lint, `check:blog`, build, `openspec validate --all` (21 pass
 
 Not verified: the real `/blog`, a real save, a real phone (iOS keyboard emulated only: viewport shrunk to 375x380 kept the card at that size), touch, and the image dialog position (it rendered at the top-left in full screen; not compared with the normal view).
 
+## Embeds (change `blog-editor-embeds`, HEAD b4b29e3)
+
+Tester (static review plus `check:blog`): no scenario failed. typecheck, lint, `check:blog` ("blog contract: OK", including: only YouTube differs in referrer policy; off-list hosts `evil.test`, `youtube.com.evil.test`, `evil-youtube.com` refused; tampered, `javascript:` and extra-path addresses rejected; embed limit; a 2520-character embed under a raised limit saves and reads back) and `openspec validate --all` pass; the two `blogDoc.ts` files are identical. `npm run build` aborted once after "Compiled successfully" on Next's security-advisory check for the installed Next 16.4.3 (not caused by this change; `package.json` Next version is unchanged versus `main`).
+
+Security review (read-only, diff 32b7c51..d5355f2): no allowlist bypass, no XSS path, no unsafe sandbox. Found and fixed (b4b29e3): an embed saved under a raised `maxEmbedUrlLength` could be dropped for readers. Informational: `allow-popups-to-escape-sandbox` on admin-added generic hosts (user gesture only; admin chooses the hosts).
+
+Real-network test (Builder, headless Chrome): YouTube fails with `no-referrer` ("Error 153") and plays with `strict-origin-when-cross-origin`, so YouTube embeds alone send the site origin (owner approved; recorded in the spec). Vimeo and Spotify load with no referrer. Unverified live: SoundCloud (waveform empty at capture), Loom (fake id), Google Maps (no real `pb`), CodePen (broken frame; server sent `x-frame-options: SAMEORIGIN` with a 403, possibly a bot challenge). CodePen stays in the default list and can be removed in `/admin/cms`. No screenshots of embeds: the editor and public posts need a signed-in author and the backend.
+
 ## Not verified (need a signed-in author on dev)
 
 Table insert/merge/split, task list, color and highlight, sub/superscript, undo/redo, image drop, paste, multi-upload, progress, rejected file, size/alignment/alt/caption, crop/rotate/flip/reset, edit-failure and image-limit cases, the shared editor in light and dark at 375px and desktop, and the readers in light, dark and paper themes. Also not run in a browser: the pasted-HTML `style` color check (only read in code: the parse rule reads `data-color` only).
