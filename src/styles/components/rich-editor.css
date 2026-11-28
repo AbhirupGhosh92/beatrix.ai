@@ -584,3 +584,41 @@
     transition: none;
   }
 }
+
+/* The embed placeholder card: the editor never loads the third-party page. */
+.rich-editor-content .ProseMirror .editor-embed {
+  @apply flex flex-wrap items-center gap-x-2 gap-y-1 rounded-box border border-base-300 bg-base-200 px-3 py-3;
+  font-family: inherit;
+  font-size: 1rem;
+  line-height: 1.4;
+}
+
+.rich-editor-content .ProseMirror .editor-embed-label {
+  @apply font-semibold;
+}
+
+.rich-editor-content .ProseMirror .editor-embed-host,
+.rich-editor-content .ProseMirror .editor-embed-note {
+  color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
+}
+
+.rich-editor-content .ProseMirror .editor-embed--blocked {
+  @apply border-warning;
+}
+
+.rich-editor-content .ProseMirror .editor-embed--blocked .editor-embed-note {
+  @apply font-semibold text-warning-content;
+  background: var(--color-warning);
+  border-radius: var(--radius-selector);
+  padding: 0 0.5rem;
+}
+
+.rich-editor-content .ProseMirror .editor-embed.ProseMirror-selectednode {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.editor-embed-error {
+  @apply basis-full text-sm;
+  color: var(--color-error);
+}

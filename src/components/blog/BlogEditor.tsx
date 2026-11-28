@@ -163,11 +163,17 @@ function BlogForm({ post, config, onOpen, onClose, onReload }: FormProps) {
   const checked = useMemo((): { doc: BlogDoc } | { error: string } | null => {
     if (!doc) return null
     try {
-      return { doc: validateDoc(doc) }
+      return {
+        doc: validateDoc(doc, {
+          embedHosts: config.embedHosts,
+          maxEmbeds: config.maxEmbedsPerPost,
+          maxEmbedUrlLength: config.maxEmbedUrlLength,
+        }),
+      }
     } catch (err) {
       return { error: err instanceof Error ? err.message : 'The post content is not valid.' }
     }
-  }, [doc])
+  }, [doc, config.embedHosts, config.maxEmbedsPerPost, config.maxEmbedUrlLength])
   const validDoc = checked && 'doc' in checked ? checked.doc : null
 
   const tags = parseTags(tagsText)
@@ -293,6 +299,7 @@ function BlogForm({ post, config, onOpen, onClose, onReload }: FormProps) {
   const host: RichEditorHost = {
     initial,
     label: 'Post text',
+    embeds: { hosts: config.embedHosts, maxPerPost: config.maxEmbedsPerPost, maxUrlLength: config.maxEmbedUrlLength },
     images: {
       imageUrl: (imageId) => (postId ? `/api/blog/${encodeURIComponent(postId)}/images/${imageId}` : ''),
       upload: uploadImage,

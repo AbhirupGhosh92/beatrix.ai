@@ -26,6 +26,13 @@ export interface RichEditorHost {
     /** Markdown image scheme to import, e.g. `blog-image:`. */
     legacyScheme?: string
   }
+  /** Embeds (video, audio, map by link). Absent: the editor has no Embed control and no embed node. */
+  embeds?: {
+    /** Hosts the author may embed from (the primary host of a provider, or an admin-added host). */
+    hosts: string[]
+    maxPerPost: number
+    maxUrlLength: number
+  }
   /** Every change, as the editor's document JSON (validated by the host before saving). */
   onDoc(doc: JSONContent): void
   onError(message: string): void

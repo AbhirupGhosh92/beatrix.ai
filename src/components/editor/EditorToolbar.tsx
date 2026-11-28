@@ -4,8 +4,10 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { FocusEvent, KeyboardEvent, ReactNode } from 'react'
 import type { Editor } from '@tiptap/react'
 import { useEditorState } from '@tiptap/react'
+import { NodeSelection } from '@tiptap/pm/state'
 import { splitCell } from '@tiptap/pm/tables'
-import { BULLET_STYLES, ORDERED_STYLES } from '../../lib/blogDoc.ts'
+import { BULLET_STYLES, ORDERED_STYLES, parseEmbedLink } from '../../lib/blogDoc.ts'
+import type { RichEditorHost } from './types.ts'
 import { canMergeCells, mergeSelectedCells, normalizeHex } from './blogTextExtensions.ts'
 import { ColorPicker, ImageUrlForm, LinkForm, ToolButton, normalizeLink } from './ToolbarParts.tsx'
 import {
@@ -18,6 +20,7 @@ import {
   BetweenVerticalEnd,
   BetweenVerticalStart,
   Bold,
+  Clapperboard,
   Code,
   Eraser,
   Highlighter,
@@ -55,14 +58,76 @@ interface Props {
   /** The configured limit of an image address, in characters. */
   maxImageUrlLength: number
   onPickImage: () => void
+  /** Embed settings from the host; absent: no Embed control. */
+  embeds?: RichEditorHost['embeds']
   onError: (message: string) => void
   /** The card is in full screen mode. */
   fullscreen: boolean
   onToggleFullscreen: () => void
 }
 
+const embedCountOf = (e: Editor) => {
+  let count = 0
+  e.state.doc.descendants((node) => {
+    if (node.type.name === 'embed') count += 1
+  })
+  return count
+}
+
+/** The Embed panel: a link input, Insert and Close, with the reason a link is refused shown under them. */
+function EmbedForm({ hosts, maxUrlLength, onInsert, onClose }: { hosts: string[]; maxUrlLength: number; onInsert: (src: string) => string | null; onClose: () => void }) {
+  const [url, setUrl] = useState('')
+  const [message, setMessage] = useState<string | null>(null)
+
+  const insert = () => {
+    const result = parseEmbedLink(url, hosts, maxUrlLength)
+    if (!result.ok) {
+      setMessage(result.message)
+      return
+    }
+    const refused = onInsert(result.src)
+    if (refused) setMessage(refused)
+  }
+
+  return (
+    <div className="editor-link-form">
+      <label className="sr-only" htmlFor="editor-embed-url">
+        Embed link
+      </label>
+      <input
+        id="editor-embed-url"
+        className="input input-bordered min-w-0 flex-1"
+        placeholder="https://www.youtube.com/watch?v=..."
+        value={url}
+        autoFocus
+        onChange={(event) => {
+          setUrl(event.target.value)
+          setMessage(null)
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') {
+            event.preventDefault()
+            insert()
+          }
+        }}
+      />
+      <button type="button" className="button-primary" onClick={insert}>
+        Insert
+      </button>
+      <button type="button" className="button-secondary" onClick={onClose}>
+        Close
+      </button>
+      {message && (
+        <p className="editor-embed-error" role="alert">
+          {message}
+        </p>
+      )}
+    </div>
+  )
+}
+
 /** The one panel row that can be open under the toolbar. */
-type Panel = 'color' | 'highlight' | 'link' | 'image' | null
+type Panel = 'color' | 'highlight' | 'link' | 'image' | 'embed' | null
 
 const MOD = 'Ctrl/Cmd'
 const CONTROLS = 'button:not(:disabled), select:not(:disabled)'
@@ -75,7 +140,7 @@ const ICON = 18
  * (and Home/End) move through the controls in DOM order, Escape returns to the text. The editor's Alt+F10
  * handler focuses the current stop (`[data-editor-toolbar] [tabindex="0"]`).
  */
-export default function EditorToolbar({ editor, busy, maxImageUrlLength, onPickImage, onError, fullscreen, onToggleFullscreen }: Props) {
+export default function EditorToolbar({ editor, busy, maxImageUrlLength, onPickImage, embeds, onError, fullscreen, onToggleFullscreen }: Props) {
   const barRef = useRef<HTMLDivElement>(null)
   const stopRef = useRef('undo')
   const [panel, setPanel] = useState<Panel>(null)
@@ -139,6 +204,7 @@ export default function EditorToolbar({ editor, busy, maxImageUrlLength, onPickI
         canDeleteRow: can.deleteRow(),
         canDeleteCol: can.deleteColumn(),
         canDeleteTable: can.deleteTable(),
+        embedCount: embedCountOf(e),
         canMerge: canMergeCells(e.state),
         canSplit: splitCell(e.state),
       }
@@ -365,6 +431,15 @@ export default function EditorToolbar({ editor, busy, maxImageUrlLength, onPickI
             />
             <ToolButton id="image-upload" label="Upload image" icon={icon(ImageUp)} disabled={busy} onClick={onPickImage} />
             <ToolButton id="image-url" label="Image by URL" icon={icon(ImagePlus)} onClick={() => setPanel(panel === 'image' ? null : 'image')} />
+            {embeds && (
+              <ToolButton
+                id="embed"
+                label="Embed"
+                icon={icon(Clapperboard)}
+                disabled={noText || s.embedCount >= embeds.maxPerPost}
+                onClick={() => setPanel(panel === 'embed' ? null : 'embed')}
+              />
+            )}
           </>,
         )}
         {group(
@@ -436,6 +511,23 @@ export default function EditorToolbar({ editor, busy, maxImageUrlLength, onPickI
                 setPanel(null)
               }}
               onClose={closePanel}
+            />
+          )}
+          {panel === 'embed' && embeds && (
+            <EmbedForm
+              hosts={embeds.hosts}
+              maxUrlLength={embeds.maxUrlLength}
+              onClose={closePanel}
+              onInsert={(src) => {
+                if (s.embedCount >= embeds.maxPerPost) return `A post can hold at most ${embeds.maxPerPost} embeds.`
+                // A selected block (such as an embed) is not replaced: the new embed goes after it.
+                const { selection } = editor.state
+                const node = { type: 'embed', attrs: { src } }
+                if (selection instanceof NodeSelection) run().insertContentAt(selection.to, node).run()
+                else run().insertContent(node).run()
+                setPanel(null)
+                return null
+              }}
             />
           )}
           {panel === 'image' && (
