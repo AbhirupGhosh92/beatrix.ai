@@ -12,6 +12,7 @@ import { TaskList } from '@tiptap/extension-list'
 import { Markdown } from '@tiptap/markdown'
 import { ALIGN_VALUES, BULLET_STYLES, ORDERED_STYLES } from '../../lib/blogDoc.ts'
 import EditorToolbar from './EditorToolbar.tsx'
+import { createEmbed } from './blogEmbedExtension.ts'
 import { createImage } from './blogImageExtension.ts'
 import {
   BlogSubscript,
@@ -92,6 +93,8 @@ export default function RichEditor({ host, busy, onEditor, pickImageRef, clearEd
 
   const [imageUrl] = useState(() => (id: string) => hostRef.current.images.imageUrl(id))
   const legacyScheme = host.images.legacyScheme ?? null
+  const embedsOn = host.embeds !== undefined
+  const [allowedHosts] = useState(() => () => hostRef.current.embeds?.hosts ?? [])
   // New image id -> the first image of its edit chain, so Reset can go back to it (client-only, never stored).
   const [editedFrom] = useState(() => new Map<string, string>())
   useEffect(() => {
@@ -134,10 +137,11 @@ export default function RichEditor({ host, busy, onEditor, pickImageRef, clearEd
       BlogTableCell,
       TaskList,
       BlogTaskItem,
+      ...(embedsOn ? [createEmbed().configure({ allowedHosts })] : []),
       UploadPlaceholder,
       Markdown,
     ],
-    [imageUrl, legacyScheme],
+    [imageUrl, legacyScheme, embedsOn, allowedHosts],
   )
 
   const editor = useEditor({
@@ -305,6 +309,7 @@ export default function RichEditor({ host, busy, onEditor, pickImageRef, clearEd
         editor={editor}
         busy={busy}
         maxImageUrlLength={host.images.limits.maxUrlLength}
+        embeds={host.embeds}
         onPickImage={requestUpload}
         onError={host.onError}
         fullscreen={full}
