@@ -53,6 +53,8 @@ export const HEX_COLOR = /^#[0-9a-fA-F]{6}$/
 export const DEFAULT_MAX_IMAGE_URL_LENGTH = 2000
 
 export const DEFAULT_MAX_EMBED_URL_LENGTH = 2000
+/** Upper bound of the configurable embed address length (blog-config.json range); reads use it, only a save applies the configured limit. */
+export const MAX_EMBED_URL_HARD_CAP = 8000
 export const DEFAULT_MAX_EMBEDS = 5
 /** The primary host of every built-in embed provider; a provider is enabled when its primary host is listed. */
 export const DEFAULT_EMBED_HOSTS: readonly string[] = [
@@ -643,7 +645,7 @@ export function validateDoc(value: unknown, limits?: DocLimits): BlogDoc {
           node.attrs = { src: parsed.src }
         } else {
           // Read path: structure and pattern only, so a host removed later never hides the post.
-          if (typeof src !== 'string' || charCount(src) > maxEmbedUrl || !embedProvider(src)) return null
+          if (typeof src !== 'string' || charCount(src) > MAX_EMBED_URL_HARD_CAP || !embedProvider(src)) return null
           node.attrs = { src }
         }
         return node

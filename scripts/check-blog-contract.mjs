@@ -798,6 +798,23 @@ assert.equal(docs.get('allowed_emails/blank@x.dev').role, 'reader', 'a new user 
   // limits
   await refusedEmbed(cfgWith({ maxEmbedUrlLength: 30 }), w, /too long \(limit 30 characters\)/)
   assert.equal((await saveWith(cfgWith({ maxEmbedUrlLength: w.length }), doc(emb(w)))).status, 200)
+  // an admin raised the limit above the default 2000 and a longer generic embed was saved: reads (which do not
+  // know the configured limit) must still return it, never drop it silently
+  {
+    const long = `https://example.org/${'a'.repeat(2500)}`
+    const raised = cfgWith({ embedHosts: hostsPlus, maxEmbedUrlLength: 5000 })
+    const saved = await saveWith(raised, doc(emb(long)))
+    assert.equal(saved.status, 200, 'saves under the raised limit')
+    const id = unwrapPost(saved.payload).id
+    assert.equal((await saveWith(withGeneric, doc(emb(long)))).status, 400, 'a save under the default limit still refuses it')
+    let rawPub
+    await blog({ method: 'POST', body: { action: 'publicGet', config: raised, id } }, { status() { return this }, json(b) { rawPub = b } })
+    assert.equal(unwrapPublicPost(rawPub).content.content[0].attrs.src, long, 'publicGet with the raised config')
+    let defPub
+    await blog({ method: 'POST', body: { action: 'publicGet', config: withGeneric, id } }, { status() { return this }, json(b) { defPub = b } })
+    assert.equal(unwrapPublicPost(defPub).content.content[0].attrs.src, long, 'publicGet without the raised limit')
+    assert.equal(validateDoc(doc(emb(long))).content.length, 1, 'the browser read path keeps it too')
+  }
   const two = doc(emb(w), emb(`https://youtu.be/${YT}`))
   const over = await saveWith(cfgWith({ maxEmbedsPerPost: 1 }), two)
   assert.equal(over.status, 400)
