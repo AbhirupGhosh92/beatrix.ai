@@ -1,6 +1,6 @@
 import { ApiError } from "./http";
 import { ROLES, type Role } from "./policy";
-import { charCount, docText, validateDoc, type BlogDoc } from "./blogDoc";
+import { DEFAULT_EMBED_HOSTS, charCount, docText, isValidEmbedHost, validateDoc, type BlogDoc } from "./blogDoc";
 
 // Blog input rules. The limits come from blog-config.json through the Next.js server; they are
 // re-validated here (a bad or missing value falls back to the default, never to "unlimited") and
@@ -23,6 +23,12 @@ export interface BlogLimits {
   maxCommentsPerUserPerPost: number;
   maxCommentsPerPost: number;
   maxBookmarksPerUser: number;
+  /** Hostnames embeds may come from (a built-in provider is enabled by its primary host); empty = embeds off. */
+  embedHosts: string[];
+  /** Embeds in one post (0 turns embeds off). */
+  maxEmbedsPerPost: number;
+  /** Characters of one embed address. */
+  maxEmbedUrlLength: number;
 }
 
 export interface BlogConfig extends BlogLimits {
@@ -45,6 +51,9 @@ export const BLOG_DEFAULTS: BlogConfig = {
   maxCommentsPerUserPerPost: 20,
   maxCommentsPerPost: 1000,
   maxBookmarksPerUser: 200,
+  embedHosts: [...DEFAULT_EMBED_HOSTS],
+  maxEmbedsPerPost: 5,
+  maxEmbedUrlLength: 2000,
 };
 
 /** Hard caps in code that a config can never raise. */
@@ -63,10 +72,17 @@ export const BLOG_HARD_MAX = {
   maxCommentsPerUserPerPost: 200,
   maxCommentsPerPost: 10_000,
   maxBookmarksPerUser: 2000,
+  maxEmbedsPerPost: 20,
+  maxEmbedUrlLength: 8000,
 } as const;
 
 /** Lowest accepted value of keys whose minimum is not 1. */
-const INT_MIN: Partial<Record<keyof typeof BLOG_HARD_MAX, number>> = { maxImageUrlLength: 20, maxCommentLength: 50 };
+const INT_MIN: Partial<Record<keyof typeof BLOG_HARD_MAX, number>> = {
+  maxImageUrlLength: 20,
+  maxCommentLength: 50,
+  maxEmbedsPerPost: 0,
+  maxEmbedUrlLength: 20,
+};
 
 /** Serialized size of a stored document; far below Firestore's 1 MiB document limit. */
 export const MAX_DOC_BYTES = 700_000;
@@ -89,12 +105,14 @@ const INT_KEYS = [
   "maxCommentsPerUserPerPost",
   "maxCommentsPerPost",
   "maxBookmarksPerUser",
+  "maxEmbedsPerPost",
+  "maxEmbedUrlLength",
 ] as const;
 
 /** Reads the forwarded config; an invalid key falls back to its default, writeRoles to admin only. */
 export function readBlogConfig(value: unknown): BlogConfig {
   const c = (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
-  const out: BlogConfig = { ...BLOG_DEFAULTS, writeRoles: ["admin"] };
+  const out: BlogConfig = { ...BLOG_DEFAULTS, writeRoles: ["admin"], embedHosts: [...DEFAULT_EMBED_HOSTS] };
   for (const key of INT_KEYS) {
     const v = c[key];
     if (typeof v === "number" && Number.isInteger(v) && v >= (INT_MIN[key] ?? 1) && v <= BLOG_HARD_MAX[key]) out[key] = v;
@@ -112,6 +130,17 @@ export function readBlogConfig(value: unknown): BlogConfig {
   const roles = c.writeRoles;
   if (Array.isArray(roles) && roles.every((r) => typeof r === "string" && (ROLES as readonly string[]).includes(r))) {
     out.writeRoles = Array.from(new Set<Role>(["admin", ...(roles as Role[])]));
+  }
+  // Same rules as the site's sanitizer: at most 50 unique lowercase dotted hostnames, else the default
+  // list; a valid empty list is kept (embeds off).
+  const hosts = c.embedHosts;
+  if (
+    Array.isArray(hosts) &&
+    hosts.length <= 50 &&
+    hosts.every(isValidEmbedHost) &&
+    new Set(hosts).size === hosts.length
+  ) {
+    out.embedHosts = [...(hosts as string[])];
   }
   return out;
 }
@@ -144,7 +173,12 @@ export function checkBody(value: unknown, limits: BlogLimits): string {
 export function checkContent(value: unknown, limits: BlogLimits): { doc: BlogDoc; text: string } {
   let doc: BlogDoc;
   try {
-    doc = validateDoc(value, { maxImageUrlLength: limits.maxImageUrlLength });
+    doc = validateDoc(value, {
+      maxImageUrlLength: limits.maxImageUrlLength,
+      embedHosts: limits.embedHosts,
+      maxEmbeds: limits.maxEmbedsPerPost,
+      maxEmbedUrlLength: limits.maxEmbedUrlLength,
+    });
   } catch (err) {
     throw new ApiError(400, err instanceof Error ? err.message : "The post content is not valid.");
   }

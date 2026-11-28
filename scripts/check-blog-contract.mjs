@@ -681,4 +681,165 @@ assert.equal(docs.get('allowed_emails/blank@x.dev').role, 'reader', 'a new user 
   assert.equal([...docs.keys()].filter((k) => k.startsWith(`blog_engagement/${post.id}`)).length, 0)
 }
 
+// ---- embeds (blog-editor-embeds 1.3): providers, host list, limits, read versus save -------------
+{
+  const { parseEmbedLink, embedProvider, validateDoc, DEFAULT_EMBED_HOSTS } = await import(path.join(root, 'src', 'lib', 'blogDoc.ts'))
+  const cfgWith = (extra) => ({ ...config, ...extra })
+  const saveWith = async (cfg, content, extra = {}) => {
+    let status = 0, payload
+    await blog({ method: 'POST', body: { action: 'save', cookie: 'writer@x.dev', config: cfg, title: 'Embeds', tags: [], status: 'published', content, ...extra } }, { status(s) { status = s; return this }, json(b) { payload = b } })
+    return { status, payload }
+  }
+  const emb = (src) => ({ type: 'embed', attrs: { src } })
+  const YT = 'dQw4w9WgXcQ'
+  const SP = '4uLU6hMCjMI75M1A2tKUQC'
+  const LOOM = '0123456789abcdef0123456789abcdef'
+  const PB = '!1m18!1m12!1m3!1d3024.2!2d-73.98!3d40.74!2m3!1f0!2f0!3f0!3m2!1i1024!2sen%2CUS!4v1'
+  const cases = [
+    [`https://www.youtube.com/watch?v=${YT}&t=90s&list=x`, `https://www.youtube-nocookie.com/embed/${YT}?start=90`],
+    [`https://youtu.be/${YT}`, `https://www.youtube-nocookie.com/embed/${YT}`],
+    [`https://youtube.com/shorts/${YT}?feature=share`, `https://www.youtube-nocookie.com/embed/${YT}`],
+    [`https://www.youtube.com/embed/${YT}`, `https://www.youtube-nocookie.com/embed/${YT}`],
+    [`https://www.youtube-nocookie.com/embed/${YT}?start=5`, `https://www.youtube-nocookie.com/embed/${YT}?start=5`],
+    ['https://vimeo.com/123456789', 'https://player.vimeo.com/video/123456789'],
+    ['https://vimeo.com/123456789/abcdef1234', 'https://player.vimeo.com/video/123456789?h=abcdef1234'],
+    ['https://player.vimeo.com/video/123456789?h=abcdef1234&autoplay=1', 'https://player.vimeo.com/video/123456789?h=abcdef1234'],
+    [`https://open.spotify.com/track/${SP}?si=abc`, `https://open.spotify.com/embed/track/${SP}`],
+    [`https://open.spotify.com/embed/playlist/${SP}?utm_source=generator`, `https://open.spotify.com/embed/playlist/${SP}`],
+    ['https://soundcloud.com/artist-1/track_2', 'https://w.soundcloud.com/player/?url=https%3A%2F%2Fsoundcloud.com%2Fartist-1%2Ftrack_2'],
+    ['https://soundcloud.com/artist-1/sets/mix', 'https://w.soundcloud.com/player/?url=https%3A%2F%2Fsoundcloud.com%2Fartist-1%2Fsets%2Fmix'],
+    ['https://w.soundcloud.com/player/?url=https%3A%2F%2Fsoundcloud.com%2Fa%2Fb&color=red', 'https://w.soundcloud.com/player/?url=https%3A%2F%2Fsoundcloud.com%2Fa%2Fb'],
+    [`https://www.loom.com/share/${LOOM.toUpperCase()}?sid=1`, `https://www.loom.com/embed/${LOOM}`],
+    ['https://codepen.io/some-user/pen/AbCdEf', 'https://codepen.io/some-user/embed/AbCdEf?default-tab=result'],
+    [`https://www.google.com/maps/embed?pb=${PB}`, `https://www.google.com/maps/embed?pb=${PB}`],
+    ['  https://example.org/widget?id=1  ', 'https://example.org/widget?id=1'],
+  ]
+  const hostsPlus = [...DEFAULT_EMBED_HOSTS, 'example.org']
+  const withGeneric = cfgWith({ embedHosts: hostsPlus })
+  for (const [input, canonical] of cases) {
+    const r = parseEmbedLink(input, hostsPlus, 2000)
+    assert.equal(r.ok, true, input)
+    assert.equal(r.src, canonical, input)
+    // the canonical form is what a reader accepts (structure and pattern, no host list)
+    assert.ok(embedProvider(canonical), canonical)
+    assert.equal(validateDoc(doc(emb(canonical))).content[0].attrs.src, canonical)
+    // saves (the link is converted), reads back unchanged from get and publicGet, and re-saves unchanged
+    const saved = await saveWith(withGeneric, doc(emb(input)))
+    assert.equal(saved.status, 200, `${input}: ${JSON.stringify(saved.payload)}`)
+    const post = unwrapPost(saved.payload)
+    assert.equal(post.content.content[0].attrs.src, canonical)
+    assert.deepEqual(Object.keys(post.content.content[0].attrs), ['src'])
+    assert.equal(unwrapPost(await ok('get', 'writer@x.dev', { id: post.id })).content.content[0].attrs.src, canonical)
+    assert.equal(unwrapPublicPost(await ok('publicGet', null, { id: post.id })).content.content[0].attrs.src, canonical)
+    const again = await saveWith(withGeneric, doc(emb(canonical)), { id: post.id, version: post.version })
+    assert.equal(again.status, 200)
+    assert.equal(unwrapPost(again.payload).content.content[0].attrs.src, canonical)
+  }
+  // an embed nested in a quote and a list item is allowed
+  const nested = await saveWith(config, doc({ type: 'blockquote', content: [emb(`https://youtu.be/${YT}`)] }, { type: 'bulletList', content: [{ type: 'listItem', content: [emb(`https://youtu.be/${YT}`)] }] }))
+  assert.equal(nested.status, 200)
+  assert.equal(unwrapPost(nested.payload).content.content.length, 2)
+
+  const refusedEmbed = async (cfg, src, needle) => {
+    const before = docs.size
+    const r = await saveWith(cfg, doc(emb(src)))
+    assert.equal(r.status, 400, `${JSON.stringify(src)} ${JSON.stringify(r.payload)}`)
+    assert.match(r.payload.error.message, needle, JSON.stringify(src))
+    assert.equal(docs.size, before, 'a refused save stores nothing')
+  }
+  const w = `https://www.youtube.com/watch?v=${YT}`
+  for (const src of [`http://www.youtube.com/watch?v=${YT}`, 'javascript:alert(1)', 'data:text/html,<p>x</p>', `//www.youtube.com/watch?v=${YT}`, 'www.youtube.com/watch', 'not a link']) {
+    await refusedEmbed(config, src, /https:\/\//)
+  }
+  for (const src of ['', 42, null]) await refusedEmbed(config, src, /Enter a link/)
+  await refusedEmbed(config, `https://user:pw@www.youtube.com/watch?v=${YT}`, /https:\/\//)
+  await refusedEmbed(config, `https://www.youtube.com:8443/watch?v=${YT}`, /https:\/\//)
+  await refusedEmbed(config, `${w} extra`, /https:\/\//)
+  await refusedEmbed(config, `${w}\nx`, /https:\/\//)
+  await refusedEmbed(config, `${w}#frag`, /https:\/\//)
+  await refusedEmbed(config, 'https://evil.test/embed/x', /Embeds from evil\.test are not allowed/)
+  await refusedEmbed(config, `https://youtube.com.evil.test/watch?v=${YT}`, /Embeds from youtube\.com\.evil\.test are not allowed/)
+  await refusedEmbed(config, `https://evil-youtube.com/watch?v=${YT}`, /Embeds from evil-youtube\.com are not allowed/)
+  await refusedEmbed(config, `https://www.youtube.com.evil.test/embed/${YT}`, /not allowed/)
+  await refusedEmbed(config, 'https://www.youtube.com/user/someone', /YouTube/)
+  await refusedEmbed(config, `https://www.youtube-nocookie.com/embed/${YT}/extra`, /YouTube/)
+  await refusedEmbed(config, 'https://www.youtube-nocookie.com/embed/short', /YouTube/)
+  await refusedEmbed(config, 'https://open.spotify.com/track/short', /Spotify/)
+  await refusedEmbed(config, `https://open.spotify.com/embed/track/${SP}/x`, /Spotify/)
+  await refusedEmbed(config, 'https://vimeo.com/abc', /Vimeo/)
+  await refusedEmbed(config, 'https://soundcloud.com/only-one', /SoundCloud/)
+  await refusedEmbed(config, 'https://w.soundcloud.com/player/?url=https%3A%2F%2Fevil.test%2Fa%2Fb', /SoundCloud/)
+  await refusedEmbed(config, 'https://www.loom.com/share/abc', /Loom/)
+  await refusedEmbed(config, 'https://codepen.io/user/pen/a/b', /CodePen/)
+  await refusedEmbed(config, 'https://www.google.com/maps/place/Paris', /Share > Embed a map/)
+  await refusedEmbed(config, 'https://www.google.com/search?q=x', /Share > Embed a map/)
+  await refusedEmbed(config, 'https://www.google.com/maps/embed?pb=<script>', /Share > Embed a map/)
+  await refusedEmbed(config, 'https://www.google.com/maps/embed?pb=a&x=1', /Share > Embed a map/)
+  // tampered stored addresses are refused on read too (dropped, see below)
+  assert.equal(embedProvider(`https://www.youtube-nocookie.com/embed/${YT}/extra`), null)
+  assert.equal(embedProvider('https://www.youtube-nocookie.com/embed/short'), null)
+  assert.equal(embedProvider(`https://www.youtube.com/watch?v=${YT}`), null, 'a built-in host only ever uses its strict embed pattern')
+  // a built-in host never falls back to the generic rule, even when an alias is listed
+  await refusedEmbed(cfgWith({ embedHosts: ['www.youtube.com', 'youtu.be'] }), w, /not allowed/)
+  await refusedEmbed(cfgWith({ embedHosts: ['example.org'] }), w, /Embeds from www\.youtube\.com are not allowed/)
+  // generic host rules: exact host, no credentials, port, fragment, whitespace
+  await refusedEmbed(withGeneric, 'https://sub.example.org/x', /not allowed/)
+  await refusedEmbed(withGeneric, 'https://example.org.evil.test/x', /not allowed/)
+  await refusedEmbed(withGeneric, 'https://example.org:444/x', /https:\/\//)
+  await refusedEmbed(withGeneric, 'https://a@example.org/x', /https:\/\//)
+  await refusedEmbed(withGeneric, 'https://example.org/x#y', /https:\/\//)
+  await refusedEmbed(withGeneric, 'https://example.org/x y', /https:\/\//)
+  await refusedEmbed(withGeneric, 'https://example.org/x\\y', /https:\/\//)
+  // extra attributes and a place where blocks are not allowed
+  const extra = await saveWith(config, doc({ type: 'embed', attrs: { src: `https://youtu.be/${YT}`, title: 'x' } }))
+  assert.equal(extra.status, 400)
+  assert.match(extra.payload.error.message, /unknown attribute/)
+  assert.equal((await saveWith(config, doc({ type: 'paragraph', content: [emb(`https://youtu.be/${YT}`)] }))).status, 400, 'not inline')
+  // limits
+  await refusedEmbed(cfgWith({ maxEmbedUrlLength: 30 }), w, /too long \(limit 30 characters\)/)
+  assert.equal((await saveWith(cfgWith({ maxEmbedUrlLength: w.length }), doc(emb(w)))).status, 200)
+  const two = doc(emb(w), emb(`https://youtu.be/${YT}`))
+  const over = await saveWith(cfgWith({ maxEmbedsPerPost: 1 }), two)
+  assert.equal(over.status, 400)
+  assert.match(over.payload.error.message, /A post can hold at most 1 embed\./)
+  assert.equal((await saveWith(cfgWith({ maxEmbedsPerPost: 2 }), two)).status, 200)
+  assert.match((await saveWith(cfgWith({ maxEmbedsPerPost: 0 }), doc(emb(w)))).payload.error.message, /at most 0 embeds/)
+  assert.equal((await saveWith(config, doc(...Array.from({ length: 5 }, () => emb(w))))).status, 200, 'default is 5')
+  assert.equal((await saveWith(config, doc(...Array.from({ length: 6 }, () => emb(w))))).status, 400)
+  // missing keys use the defaults; an invalid list or out-of-range value does too; an empty list means embeds off
+  assert.equal('embedHosts' in config, false)
+  assert.equal((await saveWith(config, doc(emb(w)))).status, 200, 'missing embedHosts uses the default list')
+  const manyHosts = Array.from({ length: 51 }, (_, i) => `h${i}.example.org`)
+  for (const bad of [['https://youtube.com'], ['YouTube.com'], ['localhost'], ['youtube.com/x'], ['youtube.com:443'], ['*.youtube.com'], ['youtube.com', 'youtube.com'], manyHosts, 'youtube.com', [1], null]) {
+    assert.equal((await saveWith(cfgWith({ embedHosts: bad }), doc(emb(w)))).status, 200, `bad list ${JSON.stringify(bad)} falls back to the default`)
+  }
+  assert.equal((await saveWith(cfgWith({ embedHosts: manyHosts.slice(0, 50) }), doc(emb('https://h1.example.org/x')))).status, 200, '50 hosts are fine')
+  await refusedEmbed(cfgWith({ embedHosts: [] }), w, /not allowed/)
+  for (const bad of [{ maxEmbedsPerPost: 21 }, { maxEmbedsPerPost: -1 }, { maxEmbedsPerPost: 1.5 }, { maxEmbedsPerPost: '2' }, { maxEmbedUrlLength: 19 }, { maxEmbedUrlLength: 8001 }, { maxEmbedUrlLength: 'x' }]) {
+    assert.equal((await saveWith(cfgWith(bad), doc(...Array.from({ length: 5 }, () => emb(w))))).status, 200, `bad ${JSON.stringify(bad)} uses the default`)
+  }
+  // a host removed after saving: the read succeeds with the stored address, the next save is refused
+  const kept = await saveWith(config, doc(p('intro'), emb(`https://youtu.be/${YT}`)))
+  assert.equal(kept.status, 200)
+  const keptPost = unwrapPost(kept.payload)
+  const noYt = cfgWith({ embedHosts: ['vimeo.com'] })
+  const canon = `https://www.youtube-nocookie.com/embed/${YT}`
+  let read
+  await blog({ method: 'POST', body: { action: 'get', cookie: 'writer@x.dev', config: noYt, id: keptPost.id } }, { status() { return this }, json(b) { read = b } })
+  assert.equal(unwrapPost(read).content.content[1].attrs.src, canon)
+  let pubRead
+  await blog({ method: 'POST', body: { action: 'publicGet', config: noYt, id: keptPost.id } }, { status() { return this }, json(b) { pubRead = b } })
+  assert.equal(unwrapPublicPost(pubRead).content.content[1].attrs.src, canon)
+  const resave = await saveWith(noYt, keptPost.content, { id: keptPost.id, version: keptPost.version })
+  assert.equal(resave.status, 400)
+  assert.match(resave.payload.error.message, /Embeds from www\.youtube-nocookie\.com are not allowed/)
+  assert.equal((await saveWith(noYt, doc(p('intro')), { id: keptPost.id, version: keptPost.version })).status, 200, 'removing the embed lets the post save')
+
+  // read paths: structure and pattern only; a stored embed that no longer parses is dropped, never fatal
+  assert.equal(validateDoc(doc(p('a'), emb(`https://www.youtube-nocookie.com/embed/${YT}/extra`))).content.length, 1)
+  assert.equal(validateDoc(doc(emb(`https://www.youtube.com/watch?v=${YT}`))).content.length, 0)
+  assert.equal(validateDoc(doc(emb(canon))).content.length, 1, 'no host list on a read: nothing is refused for its host')
+  assert.throws(() => validateDoc(doc(emb(canon)), { embedHosts: [] }), /not allowed/)
+}
+
 console.log('blog contract: OK')
