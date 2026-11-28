@@ -272,6 +272,7 @@ src/
 │   │   ├── ReaderFrame.tsx
 │   │   └── SavedLink.tsx
 │   ├── editor/
+│   │   ├── blogEmbedExtension.ts
 │   │   ├── blogImageExtension.ts
 │   │   ├── blogTextExtensions.ts
 │   │   ├── EditorToolbar.tsx
@@ -366,6 +367,7 @@ src/
 │   ├── blogColorPresets.ts
 │   ├── blogConfigSanitize.ts
 │   ├── blogDoc.ts
+│   ├── blogEmbedPolicy.ts
 │   ├── blogMarkdownImport.ts
 │   ├── blogResponses.ts
 │   ├── blogTypes.ts
