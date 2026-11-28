@@ -2,6 +2,7 @@
 
 import { ArrowLeft, ExternalLink, PenLine } from 'lucide-react'
 import { useGetBlogPostQuery } from '../../store/api.ts'
+import { useBlogConfig } from '../layout/BlogConfigProvider.tsx'
 import { ErrorState, SkeletonPage } from '../ui/Skeleton.tsx'
 import { readMinutes } from '../../lib/readTime.ts'
 import BlogContent from './BlogContent.tsx'
@@ -17,6 +18,7 @@ interface Props {
 // author-gated /api/blog/<id>, so only its author, or an admin, ever receives it).
 export default function BlogView({ id, onEdit, onClose }: Props) {
   const query = useGetBlogPostQuery(id)
+  const { embedHosts } = useBlogConfig()
   const post = query.data
 
   if (query.isLoading || (query.isFetching && !post)) return <SkeletonPage label="Loading the post" />
@@ -68,6 +70,7 @@ export default function BlogView({ id, onEdit, onClose }: Props) {
             format={post.format === 'doc' ? 'doc' : 'markdown'}
             body={post.body}
             content={post.content}
+            embedHosts={embedHosts}
             imageUrl={(imageId: string) => `/api/blog/${encodeURIComponent(post.id)}/images/${imageId}`}
           />
         </div>

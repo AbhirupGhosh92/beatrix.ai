@@ -6,6 +6,7 @@ import {
   IMAGE_ALIGNS,
   IMAGE_SIZES,
   ORDERED_STYLES,
+  embedProvider,
   isHexColor,
   isHttpsImageUrl,
   validateDoc,
@@ -37,11 +38,54 @@ function pick(table: Map<string, string>, value: unknown): string | undefined {
   return typeof value === 'string' ? table.get(value) : undefined
 }
 
+// Embeds: the iframe is built only from the re-parsed address and fixed tables. The size class comes from
+// a Map by provider size, the title from the provider lookup; the only stored text in an attribute is the
+// validated src. No allow-top-navigation, allow-forms or allow-modals; a generic (admin-added) host also
+// loses allow-same-origin.
+const EMBED_SIZE_CLASS = new Map<string, string>([
+  ['video', 'blog-embed-video'],
+  ['audio', 'blog-embed-audio'],
+  ['tall', 'blog-embed-tall'],
+  ['map', 'blog-embed-map'],
+])
+const EMBED_SANDBOX = 'allow-scripts allow-same-origin allow-presentation allow-popups allow-popups-to-escape-sandbox'
+const EMBED_SANDBOX_GENERIC = 'allow-scripts allow-presentation allow-popups allow-popups-to-escape-sandbox'
+
+function renderEmbed(key: string, src: unknown, embedHosts: string[] | undefined): ReactNode {
+  if (!isHttpsImageUrl(src)) return null
+  const info = embedProvider(src)
+  const sizeClass = info ? EMBED_SIZE_CLASS.get(info.size) : undefined
+  if (info && sizeClass && embedHosts?.includes(info.primaryHost)) {
+    return (
+      <div key={key} className={`blog-embed ${sizeClass}`}>
+        <iframe
+          src={src}
+          title={info.title}
+          sandbox={info.builtIn ? EMBED_SANDBOX : EMBED_SANDBOX_GENERIC}
+          referrerPolicy="no-referrer"
+          loading="lazy"
+          allow="fullscreen; picture-in-picture; encrypted-media"
+          allowFullScreen
+        />
+      </div>
+    )
+  }
+  return (
+    <p key={key} className="blog-embed-link">
+      <a href={src} target="_blank" rel="noopener noreferrer nofollow ugc">
+        {src}
+      </a>
+    </p>
+  )
+}
+
 interface Props {
   format: 'markdown' | 'doc'
   body?: string
   content?: unknown
   imageUrl: (imageId: string) => string
+  /** Hosts an admin allows for embeds; undefined (config unreadable) degrades every embed to a link. */
+  embedHosts?: string[]
 }
 
 function colorOf(mark: BlogMark): string | null {
@@ -118,8 +162,8 @@ function captioned(key: string, img: ReactNode, alt: string, attrs: BlogNode['at
   )
 }
 
-function renderNode(node: BlogNode, key: string, imageUrl: (id: string) => string): ReactNode {
-  const children = (node.content ?? []).map((child, i) => renderNode(child, `${key}.${i}`, imageUrl))
+function renderNode(node: BlogNode, key: string, imageUrl: (id: string) => string, embedHosts?: string[]): ReactNode {
+  const children = (node.content ?? []).map((child, i) => renderNode(child, `${key}.${i}`, imageUrl, embedHosts))
   switch (node.type) {
     case 'text': {
       let out: ReactNode = node.text ?? ''
@@ -177,7 +221,7 @@ function renderNode(node: BlogNode, key: string, imageUrl: (id: string) => strin
                     const colSpan = typeof cell.attrs?.colspan === 'number' ? cell.attrs.colspan : undefined
                     const rowSpan = typeof cell.attrs?.rowspan === 'number' ? cell.attrs.rowspan : undefined
                     const cellKey = `${key}.${r}.${c}`
-                    const inner = (cell.content ?? []).map((child, i) => renderNode(child, `${cellKey}.${i}`, imageUrl))
+                    const inner = (cell.content ?? []).map((child, i) => renderNode(child, `${cellKey}.${i}`, imageUrl, embedHosts))
                     return cell.type === 'tableHeader' ? (
                       <th key={cellKey} scope={r === 0 ? 'col' : 'row'} colSpan={colSpan} rowSpan={rowSpan}>
                         {inner}
@@ -215,12 +259,14 @@ function renderNode(node: BlogNode, key: string, imageUrl: (id: string) => strin
       }
       return null
     }
+    case 'embed':
+      return renderEmbed(key, node.attrs?.src, embedHosts)
     default:
       return null
   }
 }
 
-export default function BlogContent({ format, body, content, imageUrl }: Props) {
+export default function BlogContent({ format, body, content, imageUrl, embedHosts }: Props) {
   if (format === 'doc') {
     let doc
     try {
@@ -228,7 +274,7 @@ export default function BlogContent({ format, body, content, imageUrl }: Props) 
     } catch {
       return null
     }
-    return <div className="blog-prose">{doc.content.map((node, i) => renderNode(node, String(i), imageUrl))}</div>
+    return <div className="blog-prose">{doc.content.map((node, i) => renderNode(node, String(i), imageUrl, embedHosts))}</div>
   }
   return <BlogPreview body={body ?? ''} imageUrl={imageUrl} />
 }
