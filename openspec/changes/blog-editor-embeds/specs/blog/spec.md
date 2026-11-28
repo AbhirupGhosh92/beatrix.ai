@@ -35,7 +35,7 @@ The allowed embed hosts and the maximum number of embeds per post SHALL come fro
 - **THEN** the post page shows that embed as a plain link instead of an iframe and nothing stored is deleted
 
 ### Requirement: Safe embed rendering
-An embed SHALL be stored only as a validated https address, never as HTML. The page SHALL render it as a sandboxed iframe that sends no referrer (except YouTube embeds, which send only the site's origin, never a path, because YouTube refuses to play embeds without one), loads lazily, has an accessible title and requests only a fixed set of browser permissions. Stored text SHALL NOT reach any other attribute of the iframe, and an address that fails validation on read SHALL render as nothing or a plain link, not an iframe.
+An embed SHALL be stored only as a validated https address, never as HTML. The page SHALL render it as a sandboxed iframe that sends no referrer (except YouTube embeds, which send only the site's origin, never a path, because YouTube refuses to play embeds without one), loads lazily, has an accessible title and requests only a fixed set of browser permissions. An address that fails validation on read SHALL NOT render as an iframe.
 
 #### Scenario: Rendered iframe is locked down
 - **WHEN** a post with an embed is rendered
