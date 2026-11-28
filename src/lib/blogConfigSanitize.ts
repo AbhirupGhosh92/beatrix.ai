@@ -9,13 +9,25 @@ type Warn = ((message: string) => void) | undefined
 type NumericKey = keyof typeof BLOG_LIMITS
 const NUMERIC_KEYS = Object.keys(BLOG_LIMITS) as NumericKey[]
 
+const MAX_EMBED_HOSTS = 50
+const HOSTNAME = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/
+
+function validEmbedHosts(list: unknown): list is string[] {
+  return (
+    Array.isArray(list) &&
+    list.length <= MAX_EMBED_HOSTS &&
+    list.every((host) => typeof host === 'string' && HOSTNAME.test(host)) &&
+    new Set(list).size === list.length
+  )
+}
+
 function text(value: unknown): value is string {
   return typeof value === 'string' && value.trim() !== '' && value.length <= BLOG_TEXT_MAX
 }
 
 export function sanitizeBlogConfig(value: unknown, example: BlogConfig, warn?: Warn): BlogConfig {
   const source = isObject(value) ? value : {}
-  const out: BlogConfig = { ...example, writeRoles: [...example.writeRoles], home: { ...example.home } }
+  const out: BlogConfig = { ...example, writeRoles: [...example.writeRoles], embedHosts: [...example.embedHosts], home: { ...example.home } }
 
   if (source.enabled !== undefined) {
     if (typeof source.enabled === 'boolean') out.enabled = source.enabled
@@ -49,6 +61,11 @@ export function sanitizeBlogConfig(value: unknown, example: BlogConfig, warn?: W
     }
   }
 
+  if (source.embedHosts !== undefined) {
+    if (validEmbedHosts(source.embedHosts)) out.embedHosts = [...source.embedHosts]
+    else warn?.(`blog-config.json: "embedHosts" must be a list of at most ${MAX_EMBED_HOSTS} unique lowercase hostnames (no scheme, path, port or wildcard), using the example list.`)
+  }
+
   const list = source.writeRoles
   if (list !== undefined) {
     if (Array.isArray(list) && list.every(isRole)) {
@@ -73,5 +90,5 @@ export function sanitizeBlogConfig(value: unknown, example: BlogConfig, warn?: W
 
 /** The subset of the config the browser may see. */
 export function publicBlogConfig(config: BlogConfig): PublicBlogConfig {
-  return { enabled: config.enabled, writeRoles: config.writeRoles, maxCommentLength: config.maxCommentLength, home: config.home }
+  return { enabled: config.enabled, writeRoles: config.writeRoles, maxCommentLength: config.maxCommentLength, embedHosts: config.embedHosts, home: config.home }
 }

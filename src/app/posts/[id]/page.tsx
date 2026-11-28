@@ -18,6 +18,15 @@ export const dynamic = 'force-dynamic'
 
 type Props = { params: Promise<{ id: string }> }
 
+// Hosts allowed for embeds; undefined when the config cannot be read, so every embed degrades to a link.
+const loadEmbedHosts = cache(async () => {
+  try {
+    return (await getBlogConfig()).embedHosts
+  } catch {
+    return undefined
+  }
+})
+
 const load = cache(async (id: string) => {
   if (!(await getBlogConfig()).enabled) return null
   try {
@@ -35,7 +44,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function PostPage({ params }: Props) {
   const { id } = await params
-  const [post, profile] = await Promise.all([load(id), getProfile()])
+  const [post, profile, embedHosts] = await Promise.all([load(id), getProfile(), loadEmbedHosts()])
   if (!post) notFound()
   return (
     <div className="flex min-h-screen flex-col">
@@ -75,6 +84,7 @@ export default async function PostPage({ params }: Props) {
               format={post.format}
               body={post.body}
               content={post.content}
+              embedHosts={embedHosts}
               imageUrl={(imageId) => `/api/posts/${post.id}/images/${imageId}`}
             />
           </article>
