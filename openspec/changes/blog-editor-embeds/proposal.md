@@ -6,7 +6,7 @@ Owner request on #148 (Fixes #148): "add a feature to embed iframes as well, lik
 
 - Editor: an "Embed" toolbar control. The author pastes a link; a link from an allowed provider (YouTube, Vimeo, Spotify, SoundCloud, Loom, CodePen, Google Maps by default) is converted to that provider's embed address and inserted as an embed block that is shown in the editor, the author's view and the public post page. A link from any other host is refused with a message naming the host.
 - Config: `blog-config.json` gains the allowed embed hosts and a per-post embed limit, edited in `/admin/cms` like the other blog settings, with a safe default list. Removing a host turns that host's existing embeds into a plain link on read; nothing stored is deleted.
-- Safety: the stored value is only a validated https address (never HTML); the rendered iframe is sandboxed, sends no referrer, loads lazily, has a title and gets a fixed set of permissions. The post is validated on save by the function as well as in the browser.
+- Safety: the stored value is only a validated https address (never HTML); the rendered iframe is sandboxed, sends no referrer (YouTube embeds send only the site's origin, because YouTube errors without one; the owner approved this), loads lazily, has a title and gets a fixed set of permissions. The post is validated on save by the function as well as in the browser.
 - No change to existing posts, images or the readers' other content.
 
 ## Capabilities
