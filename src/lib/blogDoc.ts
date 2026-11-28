@@ -36,6 +36,7 @@ const BLOCKS = [
   'image',
   'table',
   'taskList',
+  'embed',
 ]
 const INLINE = ['text', 'hardBreak']
 const SIMPLE_MARKS = ['bold', 'italic', 'underline', 'strike', 'code']
@@ -51,8 +52,358 @@ export const MAX_CAPTION_LENGTH = 500
 export const HEX_COLOR = /^#[0-9a-fA-F]{6}$/
 export const DEFAULT_MAX_IMAGE_URL_LENGTH = 2000
 
+export const DEFAULT_MAX_EMBED_URL_LENGTH = 2000
+export const DEFAULT_MAX_EMBEDS = 5
+/** The primary host of every built-in embed provider; a provider is enabled when its primary host is listed. */
+export const DEFAULT_EMBED_HOSTS: readonly string[] = [
+  'youtube.com',
+  'vimeo.com',
+  'open.spotify.com',
+  'soundcloud.com',
+  'loom.com',
+  'codepen.io',
+  'google.com',
+]
+
 export interface DocLimits {
   maxImageUrlLength?: number
+  /** Save path only: when given, every embed's host must be listed and the count is limited. Read paths omit it. */
+  embedHosts?: readonly string[]
+  maxEmbeds?: number
+  maxEmbedUrlLength?: number
+}
+
+// ---- embeds -------------------------------------------------------------------------------------
+// An embed is stored as one validated https address (never HTML). Built-in providers accept only
+// their own embed form with a fixed path shape and charset; the stored address is rebuilt from the
+// parsed parts. Any other host an admin lists is a generic https address used as typed.
+
+export type EmbedSize = 'video' | 'audio' | 'tall' | 'map'
+
+export interface EmbedInfo {
+  /** Provider id; 'generic' for a host an admin added. */
+  id: string
+  label: string
+  /** Fixed iframe title (no stored text is ever used). */
+  title: string
+  /** The host that must be in embedHosts for this embed to be allowed. */
+  primaryHost: string
+  size: EmbedSize
+  /** False for a host an admin added (generic https address). */
+  builtIn: boolean
+}
+
+interface UrlParts {
+  host: string
+  path: string
+  /** Raw query without the leading "?". */
+  query: string
+}
+
+interface EmbedProvider extends Omit<EmbedInfo, 'builtIn'> {
+  /** Every host this provider owns (primary, link aliases and embed hosts). */
+  hosts: string[]
+  /** Pasted link or embed form -> canonical embed address (query and unknown parts dropped), or null. */
+  fromLink(p: UrlParts): string | null
+  /** Strict parse of the canonical embed form only; returns the canonical address or null. */
+  parseEmbed(p: UrlParts): string | null
+  /** Shown when a link on this provider's host cannot be converted. */
+  hint: string
+}
+
+/** Splits an absolute https address; null for anything with whitespace, controls, credentials, a port or a # part. */
+function splitHttps(input: string): UrlParts | null {
+  if (!/^[\x21-\x7e]+$/.test(input) || input.includes('\\') || input.includes('#')) return null
+  const m = /^https:\/\/([A-Za-z0-9.-]+)([^?]*)(?:\?(.*))?$/.exec(input)
+  if (!m) return null
+  const path = m[2]
+  if (path !== '' && !path.startsWith('/')) return null
+  return { host: m[1].toLowerCase(), path, query: m[3] ?? '' }
+}
+
+function queryMap(query: string): Map<string, string> {
+  const out = new Map<string, string>()
+  try {
+    new URLSearchParams(query).forEach((v, k) => {
+      if (!out.has(k)) out.set(k, v)
+    })
+  } catch {
+    // malformed escapes: no parameters
+  }
+  return out
+}
+
+/** True when the query holds only the given keys, each once. */
+function onlyKeys(query: string, allowed: string[]): boolean {
+  if (query === '') return true
+  const seen = new Set<string>()
+  for (const pair of query.split('&')) {
+    const key = pair.split('=')[0]
+    if (!allowed.includes(key) || seen.has(key)) return false
+    seen.add(key)
+  }
+  return true
+}
+
+const ID11 = /^[A-Za-z0-9_-]{11}$/
+const YT_HOSTS = ['youtube.com', 'www.youtube.com', 'm.youtube.com', 'youtube-nocookie.com', 'www.youtube-nocookie.com']
+
+function ytStart(raw: string | undefined): string {
+  if (raw === undefined) return ''
+  const m = /^([0-9]{1,6})s?$/.exec(raw)
+  const n = m ? Number(m[1]) : 0
+  return n > 0 ? String(n) : ''
+}
+
+const ytBuild = (id: string, start: string) => `https://www.youtube-nocookie.com/embed/${id}${start ? `?start=${start}` : ''}`
+
+const SPOTIFY_TYPES = 'track|album|playlist|episode|show|artist'
+const SC_HOSTS = ['soundcloud.com', 'www.soundcloud.com', 'm.soundcloud.com']
+const SC_SEG = '[A-Za-z0-9_-]{1,100}'
+
+/** The inner soundcloud.com address of a player, re-validated by the same pattern as a pasted link. */
+function scInner(path: string): string | null {
+  const ok =
+    new RegExp(`^/${SC_SEG}/${SC_SEG}(?:/sets/${SC_SEG})?$`).test(path) || new RegExp(`^/${SC_SEG}/sets/${SC_SEG}$`).test(path)
+  return ok ? `https://soundcloud.com${path}` : null
+}
+
+const scBuild = (inner: string) => `https://w.soundcloud.com/player/?url=${encodeURIComponent(inner)}`
+
+function scFromPlayer(query: string): string | null {
+  const url = queryMap(query).get('url')
+  const inner = url === undefined ? null : splitHttps(url)
+  if (!inner || !SC_HOSTS.includes(inner.host) || inner.query !== '') return null
+  const addr = scInner(inner.path)
+  return addr ? scBuild(addr) : null
+}
+
+const PEN_SEG = '[A-Za-z0-9_-]{1,40}'
+const MAPS_PB = /^pb=((?:[A-Za-z0-9!._:,-]|%[0-9A-Fa-f]{2})+)$/
+
+const VIMEO_HASH = /^[A-Za-z0-9]{6,20}$/
+const vimeoBuild = (id: string, hash: string | undefined) => `https://player.vimeo.com/video/${id}${hash ? `?h=${hash}` : ''}`
+
+export const EMBED_PROVIDERS: readonly EmbedProvider[] = [
+  {
+    id: 'youtube',
+    label: 'YouTube',
+    title: 'YouTube video',
+    primaryHost: 'youtube.com',
+    size: 'video',
+    hosts: [...YT_HOSTS, 'youtu.be'],
+    hint: 'Paste a YouTube watch, youtu.be, shorts or embed link with a video id.',
+    fromLink(p) {
+      const q = queryMap(p.query)
+      const start = ytStart(q.get('start') ?? q.get('t'))
+      let id: string | undefined
+      if (p.host === 'youtu.be') id = /^\/([A-Za-z0-9_-]{11})$/.exec(p.path)?.[1]
+      else if (YT_HOSTS.includes(p.host)) {
+        id = p.path === '/watch' ? q.get('v') : /^\/(?:shorts|embed)\/([A-Za-z0-9_-]{11})$/.exec(p.path)?.[1]
+      }
+      return id !== undefined && ID11.test(id) ? ytBuild(id, start) : null
+    },
+    parseEmbed(p) {
+      const id = /^\/embed\/([A-Za-z0-9_-]{11})$/.exec(p.path)?.[1]
+      if (p.host !== 'www.youtube-nocookie.com' || !id || !onlyKeys(p.query, ['start'])) return null
+      return ytBuild(id, ytStart(queryMap(p.query).get('start')))
+    },
+  },
+  {
+    id: 'vimeo',
+    label: 'Vimeo',
+    title: 'Vimeo video',
+    primaryHost: 'vimeo.com',
+    size: 'video',
+    hosts: ['vimeo.com', 'www.vimeo.com', 'player.vimeo.com'],
+    hint: 'Paste a Vimeo video link such as https://vimeo.com/123456789.',
+    fromLink(p) {
+      const q = queryMap(p.query)
+      let id: string | undefined
+      let hash: string | undefined = q.get('h')
+      if (p.host === 'player.vimeo.com') id = /^\/video\/([0-9]{1,12})$/.exec(p.path)?.[1]
+      else if (p.host === 'vimeo.com' || p.host === 'www.vimeo.com') {
+        const m = /^\/([0-9]{1,12})(?:\/([A-Za-z0-9]{6,20}))?$/.exec(p.path)
+        if (m) {
+          id = m[1]
+          hash = m[2] ?? hash
+        }
+      }
+      if (id === undefined || (hash !== undefined && !VIMEO_HASH.test(hash))) return null
+      return vimeoBuild(id, hash)
+    },
+    parseEmbed(p) {
+      const id = /^\/video\/([0-9]{1,12})$/.exec(p.path)?.[1]
+      const hash = queryMap(p.query).get('h')
+      if (p.host !== 'player.vimeo.com' || !id || !onlyKeys(p.query, ['h'])) return null
+      if (p.query !== '' && (hash === undefined || !VIMEO_HASH.test(hash))) return null
+      return vimeoBuild(id, hash)
+    },
+  },
+  {
+    id: 'spotify',
+    label: 'Spotify',
+    title: 'Spotify player',
+    primaryHost: 'open.spotify.com',
+    size: 'audio',
+    hosts: ['open.spotify.com'],
+    hint: 'Paste a Spotify track, album, playlist, episode, show or artist link.',
+    fromLink(p) {
+      const m = new RegExp(`^(?:/intl-[a-z]{2,5})?(?:/embed)?/(${SPOTIFY_TYPES})/([A-Za-z0-9]{22})$`).exec(p.path)
+      return p.host === 'open.spotify.com' && m ? `https://open.spotify.com/embed/${m[1]}/${m[2]}` : null
+    },
+    parseEmbed(p) {
+      const m = new RegExp(`^/embed/(${SPOTIFY_TYPES})/([A-Za-z0-9]{22})$`).exec(p.path)
+      return p.host === 'open.spotify.com' && p.query === '' && m ? `https://open.spotify.com/embed/${m[1]}/${m[2]}` : null
+    },
+  },
+  {
+    id: 'soundcloud',
+    label: 'SoundCloud',
+    title: 'SoundCloud player',
+    primaryHost: 'soundcloud.com',
+    size: 'audio',
+    hosts: [...SC_HOSTS, 'w.soundcloud.com'],
+    hint: 'Paste a SoundCloud track or set link such as https://soundcloud.com/artist/track.',
+    fromLink(p) {
+      if (p.host === 'w.soundcloud.com') return p.path === '/player' || p.path === '/player/' ? scFromPlayer(p.query) : null
+      if (!SC_HOSTS.includes(p.host)) return null
+      const inner = scInner(p.path)
+      return inner ? scBuild(inner) : null
+    },
+    parseEmbed(p) {
+      if (p.host !== 'w.soundcloud.com' || p.path !== '/player/' || !onlyKeys(p.query, ['url'])) return null
+      return scFromPlayer(p.query)
+    },
+  },
+  {
+    id: 'loom',
+    label: 'Loom',
+    title: 'Loom video',
+    primaryHost: 'loom.com',
+    size: 'video',
+    hosts: ['loom.com', 'www.loom.com'],
+    hint: 'Paste a Loom share link such as https://www.loom.com/share/<id>.',
+    fromLink(p) {
+      const id = /^\/(?:share|embed)\/([0-9a-fA-F]{32})$/.exec(p.path)?.[1]
+      return (p.host === 'loom.com' || p.host === 'www.loom.com') && id ? `https://www.loom.com/embed/${id.toLowerCase()}` : null
+    },
+    parseEmbed(p) {
+      const id = /^\/embed\/([0-9a-f]{32})$/.exec(p.path)?.[1]
+      return p.host === 'www.loom.com' && p.query === '' && id ? `https://www.loom.com/embed/${id}` : null
+    },
+  },
+  {
+    id: 'codepen',
+    label: 'CodePen',
+    title: 'CodePen demo',
+    primaryHost: 'codepen.io',
+    size: 'tall',
+    hosts: ['codepen.io', 'www.codepen.io'],
+    hint: 'Paste a CodePen pen link such as https://codepen.io/user/pen/<slug>.',
+    fromLink(p) {
+      const m = new RegExp(`^/(${PEN_SEG})/(?:pen|embed)/(${PEN_SEG})$`).exec(p.path)
+      return (p.host === 'codepen.io' || p.host === 'www.codepen.io') && m
+        ? `https://codepen.io/${m[1]}/embed/${m[2]}?default-tab=result`
+        : null
+    },
+    parseEmbed(p) {
+      const m = new RegExp(`^/(${PEN_SEG})/embed/(${PEN_SEG})$`).exec(p.path)
+      return p.host === 'codepen.io' && p.query === 'default-tab=result' && m
+        ? `https://codepen.io/${m[1]}/embed/${m[2]}?default-tab=result`
+        : null
+    },
+  },
+  {
+    id: 'maps',
+    label: 'Google Maps',
+    title: 'Google Map',
+    primaryHost: 'google.com',
+    size: 'map',
+    hosts: ['google.com', 'www.google.com'],
+    hint: 'A plain Google Maps link cannot be embedded. In Google Maps use Share > Embed a map and paste the address (src) from the code.',
+    fromLink(p) {
+      const m = MAPS_PB.exec(p.query)
+      return (p.host === 'google.com' || p.host === 'www.google.com') && p.path === '/maps/embed' && m
+        ? `https://www.google.com/maps/embed?pb=${m[1]}`
+        : null
+    },
+    parseEmbed(p) {
+      const m = MAPS_PB.exec(p.query)
+      return p.host === 'www.google.com' && p.path === '/maps/embed' && m ? `https://www.google.com/maps/embed?pb=${m[1]}` : null
+    },
+  },
+]
+
+export const EMBED_GENERIC_TITLE = 'Embedded content'
+
+const builtInFor = (host: string) => EMBED_PROVIDERS.find((pr) => pr.hosts.includes(host))
+
+const infoOf = (pr: EmbedProvider): EmbedInfo => ({
+  id: pr.id,
+  label: pr.label,
+  title: pr.title,
+  primaryHost: pr.primaryHost,
+  size: pr.size,
+  builtIn: true,
+})
+
+const genericInfo = (host: string): EmbedInfo => ({
+  id: 'generic',
+  label: host,
+  title: EMBED_GENERIC_TITLE,
+  primaryHost: host,
+  size: 'video',
+  builtIn: false,
+})
+
+/** A hostname an admin may list: lowercase, dotted, letters/digits/hyphens, no scheme, path, port or wildcard. */
+export function isValidEmbedHost(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length <= 253 &&
+    /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/.test(value)
+  )
+}
+
+export type EmbedLinkResult = { ok: true; src: string; provider: EmbedInfo } | { ok: false; message: string }
+
+/**
+ * Converts a pasted link (or an embed address) into the address to store, checking the host against
+ * `allowedHosts` (a built-in provider needs its primary host listed; any other host must be listed and
+ * is used as typed). Used by the editor and by the save path.
+ */
+export function parseEmbedLink(input: string, allowedHosts: readonly string[], maxUrlLength: number): EmbedLinkResult {
+  const text = typeof input === 'string' ? input.trim() : ''
+  if (text === '') return { ok: false, message: 'Enter a link that starts with https://.' }
+  if (charCount(text) > maxUrlLength) {
+    return { ok: false, message: `The embed address is too long (limit ${maxUrlLength} characters).` }
+  }
+  const parts = splitHttps(text)
+  if (!parts) {
+    return { ok: false, message: 'Embed addresses must start with https:// and have no spaces, username, port or # part.' }
+  }
+  const pr = builtInFor(parts.host)
+  if (pr) {
+    if (!allowedHosts.includes(pr.primaryHost)) return { ok: false, message: `Embeds from ${parts.host} are not allowed.` }
+    const src = pr.fromLink(parts)
+    return src === null ? { ok: false, message: pr.hint } : { ok: true, src, provider: infoOf(pr) }
+  }
+  if (!allowedHosts.includes(parts.host)) return { ok: false, message: `Embeds from ${parts.host} are not allowed.` }
+  return { ok: true, src: text, provider: genericInfo(parts.host) }
+}
+
+/**
+ * What a stored address is, or null when it is not a valid embed address (structure and pattern only,
+ * no host list): a built-in provider's canonical embed form, or a generic https address.
+ */
+export function embedProvider(src: string): EmbedInfo | null {
+  if (typeof src !== 'string') return null
+  const parts = splitHttps(src)
+  if (!parts) return null
+  const pr = builtInFor(parts.host)
+  if (pr) return pr.parseEmbed(parts) === src ? infoOf(pr) : null
+  return genericInfo(parts.host)
 }
 
 const IMAGE_ID = /^[A-Za-z0-9_-]{1,100}$/
@@ -207,9 +558,14 @@ function checkGrid(rows: BlogNode[]): void {
  */
 export function validateDoc(value: unknown, limits?: DocLimits): BlogDoc {
   let count = 0
+  let embeds = 0
   const maxUrl = limits?.maxImageUrlLength ?? DEFAULT_MAX_IMAGE_URL_LENGTH
+  const embedHosts = limits?.embedHosts
+  const maxEmbeds = limits?.maxEmbeds ?? DEFAULT_MAX_EMBEDS
+  const maxEmbedUrl = limits?.maxEmbedUrlLength ?? DEFAULT_MAX_EMBED_URL_LENGTH
 
-  const walk = (raw: unknown, depth: number, allowed: string[]): BlogNode => {
+  // Returns null for an embed that no longer parses on a read path (it is dropped, never fatal).
+  const walk = (raw: unknown, depth: number, allowed: string[]): BlogNode | null => {
     if (depth > MAX_DOC_DEPTH) throw new Error('The post content is nested too deeply.')
     if (++count > MAX_DOC_NODES) throw new Error('The post content has too many elements.')
     if (!isObject(raw) || typeof raw.type !== 'string') throw new Error('The post content is not valid (node).')
@@ -218,7 +574,8 @@ export function validateDoc(value: unknown, limits?: DocLimits): BlogDoc {
     const node: BlogNode = { type }
     const content = raw.content
     if (content !== undefined && !Array.isArray(content)) throw new Error('The post content is not valid (content).')
-    const children = (list: string[]) => (content ?? []).map((c) => walk(c, depth + 1, list))
+    const children = (list: string[]) =>
+      (content ?? []).map((c) => walk(c, depth + 1, list)).filter((n): n is BlogNode => n !== null)
 
     switch (type) {
       case 'text': {
@@ -271,6 +628,24 @@ export function validateDoc(value: unknown, limits?: DocLimits): BlogDoc {
         if (align) out.align = align
         if (typeof caption === 'string') out.caption = caption
         if (content !== undefined && content.length) throw new Error('The post content is not valid (content).')
+        return node
+      }
+      case 'embed': {
+        const src = checkAttrs(raw, ['src'], type).src
+        if (content !== undefined && content.length) throw new Error('The post content is not valid (content).')
+        if (embedHosts) {
+          // Save path: host list and count are enforced and the address is rebuilt from its parsed parts.
+          if (++embeds > maxEmbeds) {
+            throw new Error(`A post can hold at most ${maxEmbeds} embed${maxEmbeds === 1 ? '' : 's'}.`)
+          }
+          const parsed = parseEmbedLink(typeof src === 'string' ? src : '', embedHosts, maxEmbedUrl)
+          if (!parsed.ok) throw new Error(parsed.message)
+          node.attrs = { src: parsed.src }
+        } else {
+          // Read path: structure and pattern only, so a host removed later never hides the post.
+          if (typeof src !== 'string' || charCount(src) > maxEmbedUrl || !embedProvider(src)) return null
+          node.attrs = { src }
+        }
         return node
       }
       case 'heading': {
@@ -376,7 +751,7 @@ export function validateDoc(value: unknown, limits?: DocLimits): BlogDoc {
     return node
   }
 
-  const root = walk(value, 0, ['doc'])
+  const root = walk(value, 0, ['doc']) as BlogNode
   return { type: 'doc', content: root.content ?? [] }
 }
 
