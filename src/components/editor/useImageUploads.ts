@@ -188,17 +188,29 @@ export function useImageUploads(editor: Editor | null, hostRef: RefObject<RichEd
         return
       }
       // A never-saved document is saved as a draft once, before the first file; the editor is not remounted.
-      void step.done.then((ok) => {
-        if (ok && alive.current) {
-          start()
-          return
-        }
+      // Any failure (a refused save, or a rejected promise such as a network error) removes the placeholders,
+      // drops the jobs and releases the pending count, so nothing stays in the editor forever.
+      const fail = () => {
         for (const job of jobs) {
           removeWidget(job.id)
           drop(job.id)
         }
         pendingCount.current -= jobs.length
-      })
+      }
+      // The second argument handles only a rejected save, so an error inside start() is never mistaken for one.
+      void step.done.then(
+        (ok) => {
+          if (ok && alive.current) {
+            start()
+            return
+          }
+          fail()
+        },
+        () => {
+          fail()
+          hostRef.current.onError('The post could not be saved, so the images were not uploaded.')
+        },
+      )
     },
     [drop, hostRef, prepare, removeWidget, run],
   )
