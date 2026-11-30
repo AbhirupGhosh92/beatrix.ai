@@ -3,7 +3,7 @@
 import type { Structure, StructureRules } from '../lib/resumeValidation.ts'
 
 /** Layouts implemented in code; a template picks one by id. */
-export const TEMPLATE_LAYOUTS = ['classic', 'sidebar'] as const
+export const TEMPLATE_LAYOUTS = ['classic', 'sidebar', 'traditional'] as const
 export type TemplateLayout = (typeof TEMPLATE_LAYOUTS)[number]
 
 /** sans = Helvetica/Arial, serif = Times/Times New Roman, mono = Courier/Courier New. */
