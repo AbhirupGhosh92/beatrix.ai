@@ -1,5 +1,4 @@
 import { ApiError } from "./http";
-import { checkDraft, type ResumeData, type Structure, type StructureRules } from "./resumeValidation";
 
 // Field checks for job applications. Pure functions: they throw ApiError(400) with the reason and
 // return cleaned values, so the handlers stay about storage and ownership.
@@ -13,12 +12,6 @@ export interface TrackerLimits {
   maxNotesLength: number;
   maxLabels: number;
   maxLabelLength: number;
-  maxTailorBytes: number;
-}
-
-export interface TailorContext {
-  structure: Structure;
-  rules: StructureRules;
 }
 
 export interface ApplicationFields {
@@ -105,17 +98,6 @@ export function checkLabels(value: unknown, limits: TrackerLimits): string[] {
   return [...seen];
 }
 
-/** The tailor JSON is resume data under the default structure, validated as a draft. */
-export function checkTailor(value: unknown, limits: TrackerLimits, ctx: TailorContext): ResumeData {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return bad("The tailor JSON must be an object.");
-  if (JSON.stringify(value).length > limits.maxTailorBytes) {
-    return bad(`The tailor JSON must be at most ${limits.maxTailorBytes} characters.`);
-  }
-  const errors = checkDraft(ctx.structure, value, ctx.rules);
-  if (errors.length) return bad(`Invalid tailor JSON. ${errors.slice(0, 3).join(" ")}`);
-  return value as ResumeData;
-}
-
 /** All editable fields of a new application (company and role required, the rest defaulted). */
 export function checkNew(input: Record<string, unknown>, limits: TrackerLimits): ApplicationFields {
   return {
@@ -149,7 +131,7 @@ export function readLimits(value: unknown): TrackerLimits {
     typeof t !== "object" ||
     !Array.isArray(t.statuses) ||
     t.statuses.length === 0 ||
-    ![t.baseMaxApplications, t.maxApplications, t.maxNotesLength, t.maxLabels, t.maxLabelLength, t.maxTailorBytes].every(Number.isInteger)
+    ![t.baseMaxApplications, t.maxApplications, t.maxNotesLength, t.maxLabels, t.maxLabelLength].every(Number.isInteger)
   ) {
     throw new ApiError(500, "Job tracker configuration is unavailable.");
   }
