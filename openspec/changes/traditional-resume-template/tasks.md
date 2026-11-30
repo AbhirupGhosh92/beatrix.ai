@@ -1,7 +1,7 @@
 ## 1. Layout id, example template and slot helper (owner: architect; merged before groups 2 and 3 start)
 Files: `src/data/resumeConfig.ts`, `src/data/resume-config.example.json`, `src/lib/resume/traditionalRows.ts` (new)
-- [ ] 1.1 Add `'traditional'` to `TEMPLATE_LAYOUTS` and the enabled `traditional` template (D1) to the example config. Verify: `npm run typecheck`; `sanitizeResumeConfig` keeps the template.
-- [ ] 1.2 Write `traditionalRows(entry)` per the D2 table (pure, exported with its row type). Verify: scratch script on 3, 2, 1 and 0-line entries and a blank secondary.
+- [x] 1.1 Add `'traditional'` to `TEMPLATE_LAYOUTS` and the enabled `traditional` template (D1) to the example config. Verify: `npm run typecheck`; `sanitizeResumeConfig` keeps the template.
+- [x] 1.2 Write `traditionalRows(entry)` per the D2 table (pure, exported with its row type). Verify: scratch script on 3, 2, 1 and 0-line entries and a blank secondary.
 
 ## 2. PDF and preview (owner: builder-1)
 Files: `src/lib/resume/toPdf.ts`
