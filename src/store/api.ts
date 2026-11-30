@@ -290,6 +290,10 @@ export const api = createApi({
       query: (body) => ({ url: '/api/resumes', method: 'POST', body }),
       invalidatesTags: ['Resumes'],
     }),
+    copyResume: build.mutation<ResumeEnvelope, string>({
+      query: (copyFrom) => ({ url: '/api/resumes', method: 'POST', body: { copyFrom } }),
+      invalidatesTags: ['Resumes'],
+    }),
     saveResume: build.mutation<ResumeEnvelope, SaveResumeArg>({
       query: ({ id, title, data, structure, view, generation }) => ({
         url: `/api/resumes/${id}`,
@@ -314,18 +318,19 @@ export const api = createApi({
     }),
     createApplication: build.mutation<{ application: ApplicationSummary }, ApplicationInput>({
       query: (body) => ({ url: '/api/applications', method: 'POST', body }),
-      invalidatesTags: ['Applications'],
+      invalidatesTags: ['Applications', 'Resumes'],
     }),
     updateApplication: build.mutation<{ application: ApplicationSummary }, { id: string; input: ApplicationInput }>({
       query: ({ id, input }) => ({ url: `/api/applications/${id}`, method: 'PUT', body: input }),
-      invalidatesTags: (_r, _e, { id }) => ['Applications', { type: 'Application', id }],
+      invalidatesTags: (_r, _e, { id }) => ['Applications', 'Resumes', { type: 'Application', id }],
+    }),
+    // Removed in group 3 (ApplicationForm still calls it; the route is gone, so it fails until then).
+    createTailoredResume: build.mutation<CreatedResume, string>({
+      query: (id) => ({ url: `/api/applications/${id}/resume`, method: 'POST' }),
+      invalidatesTags: ['Applications', 'Resumes'],
     }),
     deleteApplication: build.mutation<{ success: boolean }, string>({
       query: (id) => ({ url: `/api/applications/${id}`, method: 'DELETE' }),
-      invalidatesTags: ['Applications'],
-    }),
-    createTailoredResume: build.mutation<CreatedResume, string>({
-      query: (id) => ({ url: `/api/applications/${id}/resume`, method: 'POST' }),
       invalidatesTags: ['Applications', 'Resumes'],
     }),
 
@@ -401,6 +406,7 @@ export const {
   useCreateApplicationMutation,
   useUpdateApplicationMutation,
   useDeleteApplicationMutation,
+  useCopyResumeMutation,
   useCreateTailoredResumeMutation,
   useListUsersQuery,
   useAdminSetUserMutation,

@@ -21,9 +21,9 @@ export async function POST(request: NextRequest) {
   if (!cookie) return unauthorized('Sign-in required.')
   try {
     // Only these fields are forwarded; an owner or id sent by the client is never read.
-    const { company, role, jobUrl, status, appliedAt, notes, labels, tailor } = await request.json()
+    const { company, role, jobUrl, status, appliedAt, notes, labels, resumeId } = await request.json()
     return NextResponse.json(
-      await createApplication(cookie, { company, role, jobUrl, status, appliedAt, notes, labels, tailor }),
+      await createApplication(cookie, { company, role, jobUrl, status, appliedAt, notes, labels, resumeId }),
       { headers: NO_STORE },
     )
   } catch (err) {

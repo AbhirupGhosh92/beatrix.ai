@@ -22,9 +22,9 @@ export async function PUT(request: NextRequest, { params }: Context) {
   const cookie = sessionCookie(request)
   if (!cookie) return unauthorized('Sign-in required.')
   try {
-    const { company, role, jobUrl, status, appliedAt, notes, labels, tailor } = await request.json()
+    const { company, role, jobUrl, status, appliedAt, notes, labels, resumeId } = await request.json()
     return NextResponse.json(
-      await updateApplication(cookie, (await params).id, { company, role, jobUrl, status, appliedAt, notes, labels, tailor }),
+      await updateApplication(cookie, (await params).id, { company, role, jobUrl, status, appliedAt, notes, labels, resumeId }),
       { headers: NO_STORE },
     )
   } catch (err) {

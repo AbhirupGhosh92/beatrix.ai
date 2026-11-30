@@ -58,6 +58,7 @@ const SUCCESS: Record<string, (arg: Arg, result: Result) => string | null> = {
   updateApplication: () => 'Application updated.',
   deleteApplication: () => 'Application deleted.',
   createTailoredResume: () => 'Tailored resume created.',
+  copyResume: () => 'Resume copied.',
   tailorResume: () => 'Tailored suggestion ready.',
   skillMatch: () => 'Skill match ready.',
   adminSetUser: (arg) => (typeof arg === 'object' ? `Updated ${String(arg.email)}` : 'User updated.'),

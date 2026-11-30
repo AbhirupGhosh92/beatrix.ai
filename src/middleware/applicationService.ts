@@ -1,13 +1,12 @@
 // Job applications. The browser's session cookie is forwarded to the Cloud Functions, which verify
 // it and derive the owner themselves; this layer adds the tracker limits and the resume config's
-// cap and rules (the tailored resume is a resume).
+// cap and rules.
 import 'server-only'
 import type {
   ApplicationDetail,
   ApplicationInput,
   ApplicationList,
   ApplicationSummary,
-  CreatedResume,
 } from '../lib/applicationTypes.ts'
 import { callCloudFunction } from './cloudFunctions.ts'
 import { getResumeConfig } from './resumeConfigService.ts'
@@ -36,6 +35,3 @@ export const updateApplication = async (cookie: string, id: string, input: Appli
 
 export const deleteApplication = async (cookie: string, id: string) =>
   callCloudFunction<{ success: boolean }>('applicationDelete', { cookie, id, config: await config() })
-
-export const createApplicationResume = async (cookie: string, id: string) =>
-  callCloudFunction<CreatedResume>('applicationCreateResume', { cookie, id, config: await config() })
