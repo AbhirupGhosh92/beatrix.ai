@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef } from 'react'
-import { useCreateResumeMutation, useDeleteResumeMutation, useGetResumeConfigQuery, useListResumesQuery } from '../../store/api.ts'
+import { useCopyResumeMutation, useCreateResumeMutation, useDeleteResumeMutation, useGetResumeConfigQuery, useListResumesQuery } from '../../store/api.ts'
 import { useAppDispatch, useAppSelector } from '../../store/hooks.ts'
 import { openResume } from '../../store/resumeWorkspace.ts'
 import { ErrorState, SkeletonPage } from '../ui/Skeleton.tsx'
@@ -17,6 +17,7 @@ export default function ResumeBuilder() {
   const listQuery = useListResumesQuery()
   const [createResume, { isLoading: creating }] = useCreateResumeMutation()
   const [deleteResume, { isLoading: deleting }] = useDeleteResumeMutation()
+  const [copyResume, { isLoading: copying }] = useCopyResumeMutation()
   const deepLinkHandled = useRef(false)
 
   const config = configQuery.data
@@ -37,6 +38,14 @@ export default function ResumeBuilder() {
     try {
       const { resume } = await createResume({ title }).unwrap()
       dispatch(openResume(resume.id))
+    } catch {
+      // Already reported by the error snackbar.
+    }
+  }
+
+  const copy = async (id: string) => {
+    try {
+      await copyResume(id).unwrap()
     } catch {
       // Already reported by the error snackbar.
     }
@@ -73,10 +82,11 @@ export default function ResumeBuilder() {
     <ResumeList
       resumes={resumes}
       cap={config.cap}
-      busy={creating || deleting}
+      busy={creating || deleting || copying}
       onOpen={(id) => dispatch(openResume(id))}
       onCreate={create}
       onDelete={remove}
+      onCopy={copy}
     />
   )
 }
