@@ -8,7 +8,7 @@ import { isRole } from '../lib/access.ts'
 import type { Role } from '../lib/access.ts'
 import { getIdToken } from '../lib/firebase.ts'
 import { clearUploadProgress, setUploadProgress } from '../lib/blogUploadProgress.ts'
-import type { ApplicationDetail, ApplicationInput, ApplicationList, ApplicationSummary, CreatedResume } from '../lib/applicationTypes.ts'
+import type { ApplicationInput, ApplicationList, ApplicationSummary } from '../lib/applicationTypes.ts'
 import type {
   BlogBookmarks,
   BlogImage,
@@ -312,21 +312,12 @@ export const api = createApi({
       query: () => ({ url: '/api/applications' }),
       providesTags: ['Applications'],
     }),
-    getApplication: build.query<{ application: ApplicationDetail }, string>({
-      query: (id) => ({ url: `/api/applications/${id}` }),
-      providesTags: (_r, _e, id) => [{ type: 'Application', id }],
-    }),
     createApplication: build.mutation<{ application: ApplicationSummary }, ApplicationInput>({
       query: (body) => ({ url: '/api/applications', method: 'POST', body }),
       invalidatesTags: ['Applications', 'Resumes'],
     }),
     updateApplication: build.mutation<{ application: ApplicationSummary }, { id: string; input: ApplicationInput }>({
       query: ({ id, input }) => ({ url: `/api/applications/${id}`, method: 'PUT', body: input }),
-      invalidatesTags: (_r, _e, { id }) => ['Applications', 'Resumes', { type: 'Application', id }],
-    }),
-    // Removed in group 3 (ApplicationForm still calls it; the route is gone, so it fails until then).
-    createTailoredResume: build.mutation<CreatedResume, string>({
-      query: (id) => ({ url: `/api/applications/${id}/resume`, method: 'POST' }),
       invalidatesTags: ['Applications', 'Resumes'],
     }),
     deleteApplication: build.mutation<{ success: boolean }, string>({
@@ -401,13 +392,10 @@ export const {
   useDeleteResumeMutation,
   useListApplicationsQuery,
   useLazyListApplicationsQuery,
-  useGetApplicationQuery,
-  useLazyGetApplicationQuery,
   useCreateApplicationMutation,
   useUpdateApplicationMutation,
   useDeleteApplicationMutation,
   useCopyResumeMutation,
-  useCreateTailoredResumeMutation,
   useListUsersQuery,
   useAdminSetUserMutation,
   useListOwnersQuery,

@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { allLabels, viewApplications } from '../../lib/applicationView.ts'
 import { useListApplicationsQuery } from '../../store/api.ts'
 import { useAppDispatch, useAppSelector } from '../../store/hooks.ts'
@@ -18,12 +18,23 @@ export default function JobTracker() {
   const open = useAppSelector((state) => state.tracker.open)
   const { data, isLoading, isError, error, refetch } = useListApplicationsQuery()
 
+  const deepLinkHandled = useRef(false)
+
   // Leaving the page returns the tracker to the list with the default view.
   useEffect(() => () => void dispatch(resetTracker()), [dispatch])
 
   const applications = useMemo(() => data?.applications ?? [], [data])
   const labels = useMemo(() => allLabels(applications), [applications])
   const rows = useMemo(() => viewApplications(applications, view, data?.statuses ?? []), [applications, view, data])
+
+  // Deep link from a resume: /job-tracker?open=<id> opens that application once, after the list is
+  // loaded and only when the id is one of the user's applications (an unknown id shows the list).
+  useEffect(() => {
+    if (deepLinkHandled.current || !data) return
+    deepLinkHandled.current = true
+    const wanted = new URLSearchParams(window.location.search).get('open')
+    if (wanted && data.applications.some((a) => a.id === wanted)) dispatch(openApplication(wanted))
+  }, [data, dispatch])
 
   if (isLoading) return <SkeletonPage label="Loading your applications" />
   if (!data) {
