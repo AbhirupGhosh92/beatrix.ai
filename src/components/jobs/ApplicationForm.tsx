@@ -62,7 +62,6 @@ export default function ApplicationForm({ application, statuses, limits, suggest
   const [confirming, setConfirming] = useState(false)
 
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft((d) => ({ ...d, [key]: value }))
-  const dirty = JSON.stringify(draft) !== JSON.stringify(saved)
   const resumes = resumesQuery.data?.resumes ?? []
   // A resume that is no longer listed (deleted meanwhile) still shows as the current value.
   const attached = resumes.find((r) => r.id === draft.resumeId)
@@ -187,7 +186,7 @@ export default function ApplicationForm({ application, statuses, limits, suggest
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <button type="submit" className="button-primary" disabled={busy || (current !== null && !dirty) || draft.company.trim() === '' || draft.role.trim() === ''}>
+        <button type="submit" className="button-primary" disabled={busy || draft.company.trim() === '' || draft.role.trim() === ''}>
           {busy ? <Loader2 className="animate-spin" size={16} /> : <Save size={16} />} Save
         </button>
         {current && (

@@ -23,8 +23,8 @@ File set: `src/middleware/applicationService.ts`, `src/middleware/resumeService.
 
 File set: `src/components/jobs/ApplicationForm.tsx`, `src/components/jobs/ApplicationTable.tsx`, `src/components/jobs/JobTracker.tsx`.
 
-- [ ] 3.1 `ApplicationForm`: remove the JSON editor, `useGetApplicationQuery`, tailor draft and "Create tailored resume"; add the resume `<select>` (None plus own resumes, from `useListResumesQuery`), the title link to `/resume-builder?open=<id>`, the "no resumes yet" message with link to `/resume-builder`, and "Resumes are unavailable." on error; `resumeId` joins the draft and `dirty` and is sent on save (`null` to remove) (D9, D10). Scenarios: attach, change or remove, no resumes yet, open the attached resume. Verify in the browser (`preview_start`): attach, switch, remove, two applications with one resume, none-yet state.
-- [ ] 3.2 `ApplicationTable`: keep the Resume link (title), adjust to the new types. `JobTracker`: open `?open=<id>` once the list is loaded, only for an id in the list (D8). Scenarios: open by link, unknown id, attached resume deleted (list shows none), application deleted (resume kept). Verify in the browser: `/job-tracker?open=<id>` opens the form; an unknown id shows the list.
+- [x] 3.1 `ApplicationForm`: remove the JSON editor, `useGetApplicationQuery`, tailor draft and "Create tailored resume"; add the resume `<select>` (None plus own resumes, from `useListResumesQuery`), the title link to `/resume-builder?open=<id>`, the "no resumes yet" message with link to `/resume-builder`, and "Resumes are unavailable." on error; `resumeId` joins the draft and `dirty` and is sent on save (`null` to remove) (D9, D10). Scenarios: attach, change or remove, no resumes yet, open the attached resume. Verify in the browser (`preview_start`): attach, switch, remove, two applications with one resume, none-yet state.
+- [x] 3.2 `ApplicationTable`: keep the Resume link (title), adjust to the new types. `JobTracker`: open `?open=<id>` once the list is loaded, only for an id in the list (D8). Scenarios: open by link, unknown id, attached resume deleted (list shows none), application deleted (resume kept). Verify in the browser: `/job-tracker?open=<id>` opens the form; an unknown id shows the list.
 
 ## 4. Resume builder UI (owner: builder-4, after 2)
 
@@ -37,5 +37,5 @@ File set: `src/components/resume/ResumeList.tsx`, `src/components/resume/ResumeB
 
 File set: `CLAUDE.md`, `docs/DEPLOYMENT.md`, `README.md` (only if the generated structure changes), `openspec/changes/attach-resume-to-application/tasks.md`.
 
-- [ ] 5.1 Update `CLAUDE.md` (job tracker: attach instead of tailor, `?open=`, 410 stub, `includeApplications`; resume builder: copy and attached applications) and `docs/DEPLOYMENT.md` (the 410 stub and the owner-approved follow-up to delete `applicationCreateResume` with `allow_destructive`); run `scripts/update-readme.mjs` if the structure section changes.
-- [ ] 5.2 Merge groups, tick tasks, run `npm run check`, `npm run functions:build`, `npm run build`, `scripts/check-functions.sh` and `openspec validate attach-resume-to-application --strict`; report ready for testing to the PO.
+- [x] 5.1 Update `CLAUDE.md` (job tracker: attach instead of tailor, `?open=`, 410 stub, `includeApplications`; resume builder: copy and attached applications) and `docs/DEPLOYMENT.md` (the 410 stub and the owner-approved follow-up to delete `applicationCreateResume` with `allow_destructive`); run `scripts/update-readme.mjs` if the structure section changes.
+- [x] 5.2 Merge groups, tick tasks, run `npm run check`, `npm run functions:build`, `npm run build`, `scripts/check-functions.sh` and `openspec validate attach-resume-to-application --strict`; report ready for testing to the PO.

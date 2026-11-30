@@ -64,7 +64,9 @@ async function checkResumeId(email: string, value: unknown): Promise<string | nu
 
 /** What leaves the function: the legacy claim marker and the legacy tailor JSON are stripped. */
 function summary(a: StoredApplication, resumeId: string | null, resumeTitle: string | null = null) {
-  const { tailor: _tailor, resumeClaimAt: _claim, ...rest } = a;
+  const rest: Omit<StoredApplication, "tailor" | "resumeClaimAt"> & { tailor?: unknown; resumeClaimAt?: number | null } = { ...a };
+  delete rest.tailor;
+  delete rest.resumeClaimAt;
   return { ...rest, resumeId, resumeTitle: resumeId ? resumeTitle : null };
 }
 
