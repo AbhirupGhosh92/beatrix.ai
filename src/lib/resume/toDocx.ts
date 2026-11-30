@@ -116,9 +116,9 @@ export async function toDocx(doc: ResumeDocument, template: ResumeTemplate): Pro
     styles: {
       default: {
         document: { run: { font: fontName, size: half(baseSize) }, paragraph: { spacing: { line: Math.round(240 * space.line) } } },
-        title: { run: { font: fontName, size: half(baseSize * 2.3), bold: true, allCaps: traditional ? true : undefined, color: accentColor }, paragraph: { spacing: { after: twip(2) } } },
+        title: { run: { font: fontName, size: half(baseSize * (traditional ? 1.8 : 2.3)), bold: true, allCaps: traditional ? true : undefined, color: accentColor }, paragraph: { spacing: { after: twip(2) } } },
         heading1: {
-          run: { font: fontName, size: half(baseSize * 1.2), bold: true, allCaps: traditional || font !== 'serif', color: accentColor },
+          run: { font: fontName, size: half(baseSize * (traditional ? 1.1 : 1.2)), bold: true, allCaps: traditional || font !== 'serif', color: accentColor },
           paragraph: {
             spacing: { before: twip(space.section), after: twip(space.entry) },
             border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: accentColor, space: 1 } },
