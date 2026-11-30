@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { FieldValue } from "firebase-admin/firestore";
 import { requireSession } from "./auth";
+import { applicationsByResume } from "./applicationLinks";
 import { db, resumesBucket } from "./firebase";
 import { ApiError, privateEndpoint } from "./http";
 import { can, type Role } from "./policy";
@@ -106,7 +107,10 @@ export const resumeList = privateEndpoint(async (body) => {
       size: Number(f.metadata?.size ?? 0),
     }))
     .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
-  return { resumes, cap: canCustomize(role) ? null : config.baseMaxResumes };
+  const cap = canCustomize(role) ? null : config.baseMaxResumes;
+  if (body.includeApplications !== true) return { resumes, cap };
+  const links = await applicationsByResume(email);
+  return { resumes: resumes.map((r) => ({ ...r, applications: links.get(r.id) ?? [] })), cap };
 });
 
 export const resumeGet = privateEndpoint(async (body) => {
@@ -119,11 +123,12 @@ export interface NewResume {
   title?: unknown;
   structure?: unknown;
   data?: unknown;
+  view?: unknown;
 }
 
 /**
  * Creates a resume for a verified owner. The cap is reserved in a transaction so parallel creates
- * cannot exceed it. Shared by `resumeCreate` and the job tracker's tailored resumes, so both count
+ * cannot exceed it. The one place a resume is created (new or copied), so every path counts
  * against the same cap.
  */
 export async function createResumeFor(email: string, role: Role, config: Config, input: NewResume) {
@@ -143,9 +148,17 @@ export async function createResumeFor(email: string, role: Role, config: Config,
   const errors = checkDraft(used, data, config.rules);
   if (errors.length) problems(errors, "Invalid resume.");
 
+  let view: ResumeView | undefined;
+  if (input.view !== undefined && input.view !== null) {
+    const viewErrors = checkView(used, input.view as ResumeView, data as ResumeData);
+    if (viewErrors.length) problems(viewErrors, "Invalid view.");
+    view = input.view as ResumeView;
+  }
+
   const id = randomUUID();
   const now = new Date().toISOString();
   const stored: StoredResume = { id, title: name, structure, data: data as ResumeData, createdAt: now, updatedAt: now };
+  if (view) stored.view = view;
   const content = JSON.stringify(stored);
 
   // Reserve a slot first (the cap check lives here), then write the object.
@@ -184,7 +197,17 @@ export async function createResumeFor(email: string, role: Role, config: Config,
 
 export const resumeCreate = privateEndpoint(async (body) => {
   const { email, role } = await requireSession(body.cookie, "features:basic");
-  return createResumeFor(email, role, readConfig(body.config), body);
+  const config = readConfig(body.config);
+  if (body.copyFrom === undefined || body.copyFrom === null) return createResumeFor(email, role, config, body);
+  // Copy: read under the caller's own prefix (another user's id is a 404, nothing is created).
+  const { resume } = await readResume(email, body.copyFrom);
+  return createResumeFor(email, role, config, {
+    title: `Copy of ${resume.title}`.slice(0, MAX_TITLE),
+    data: resume.data,
+    view: resume.view,
+    // A base user's copy uses the default structure.
+    structure: canCustomize(role) ? resume.structure : null,
+  });
 });
 
 /** Saves a draft. `generation` must match the stored version, so a stale tab cannot overwrite. */

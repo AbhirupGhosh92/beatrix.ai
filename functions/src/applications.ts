@@ -4,16 +4,14 @@ import { requireSession } from "./auth";
 import {
   checkNew,
   checkPatch,
-  checkTailor,
   readLimits,
   type ApplicationFields,
-  type TailorContext,
   type TrackerLimits,
 } from "./applicationValidation";
 import { db, resumesBucket } from "./firebase";
 import { ApiError, privateEndpoint } from "./http";
 import type { Role } from "./policy";
-import { canCustomize, createResumeFor, prefixOf, readConfig, resumeFile } from "./resumes";
+import { canCustomize, prefixOf, resumeFile } from "./resumes";
 
 // Job applications. Like the resumes, every handler verifies the caller's session cookie here and
 // works only under that owner's path (`application_owners/{email}/applications/{id}`), so another
@@ -22,17 +20,16 @@ import { canCustomize, createResumeFor, prefixOf, readConfig, resumeFile } from 
 
 export const APPLICATION_OWNERS = "application_owners";
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-/** A tailored-resume creation older than this is treated as abandoned and can be retried. */
-const CLAIM_MS = 30_000;
-const MAX_TITLE = 80;
 /** Most writes one Firestore batch may hold. */
 const BATCH_LIMIT = 500;
 
 interface StoredApplication extends ApplicationFields {
   id: string;
-  tailor: unknown | null;
+  /** Legacy tailor JSON: no longer read, written or returned, and never deleted. */
+  tailor?: unknown;
   /** The linked resume's id, or null. */
   resumeId: string | null;
+  /** Legacy marker of the removed tailored-resume flow; never written. */
   resumeClaimAt?: number | null;
   createdAt: string;
   updatedAt: string;
@@ -53,25 +50,22 @@ async function readItem(email: string, id: unknown) {
   return { ref, application: snap.data() as StoredApplication };
 }
 
-function tracker(body: Record<string, unknown>): { limits: TrackerLimits; tailor: TailorContext } {
-  const config = readConfig(body.config);
-  return {
-    limits: readLimits((body.config as { tracker?: unknown }).tracker),
-    tailor: { structure: config.defaultStructure, rules: config.rules },
-  };
+function tracker(body: Record<string, unknown>): { limits: TrackerLimits } {
+  return { limits: readLimits((body.config as { tracker?: unknown } | undefined)?.tracker) };
 }
 
-/** The claim marker is internal bookkeeping and never leaves the function. */
-function withoutClaim(a: StoredApplication): Omit<StoredApplication, "resumeClaimAt"> {
-  const copy = { ...a };
-  delete copy.resumeClaimAt;
-  return copy;
+/** The resume to attach: it must exist under the caller's own prefix, otherwise 404 and nothing is written. */
+async function checkResumeId(email: string, value: unknown): Promise<string | null> {
+  if (value === null) return null;
+  const [exists] = await resumeFile(email, value).exists(); // a malformed id is a 404 as well
+  if (!exists) throw new ApiError(404, "Resume not found.");
+  return value as string;
 }
 
-/** What the list shows: everything except the (large) tailor JSON, of which only the presence is sent. */
+/** What leaves the function: the legacy claim marker and the legacy tailor JSON are stripped. */
 function summary(a: StoredApplication, resumeId: string | null, resumeTitle: string | null = null) {
-  const { tailor, ...rest } = withoutClaim(a);
-  return { ...rest, resumeId, resumeTitle: resumeId ? resumeTitle : null, hasTailor: tailor !== null && tailor !== undefined };
+  const { tailor: _tailor, resumeClaimAt: _claim, ...rest } = a;
+  return { ...rest, resumeId, resumeTitle: resumeId ? resumeTitle : null };
 }
 
 /** The owner's resumes that still exist, id to title (one prefix listing; the title is in the object metadata). */
@@ -119,23 +113,23 @@ export const applicationList = privateEndpoint(async (body) => {
   };
 });
 
-/** One application including its tailor JSON. */
+/** One application. */
 export const applicationGet = privateEndpoint(async (body) => {
   const { email } = await requireSession(body.cookie, "features:basic");
   const { application } = await readItem(email, body.id);
-  return { application: withoutClaim(application) };
+  return { application: summary(application, application.resumeId) };
 });
 
 /** Creates an application. The cap is checked in a transaction so parallel creates cannot pass it. */
 export const applicationCreate = privateEndpoint(async (body) => {
   const { email, role } = await requireSession(body.cookie, "features:basic");
-  const { limits, tailor: ctx } = tracker(body);
+  const { limits } = tracker(body);
   const fields = checkNew(body, limits);
-  const tailor = body.tailor === undefined || body.tailor === null ? null : checkTailor(body.tailor, limits, ctx);
+  const resumeId = body.resumeId === undefined ? null : await checkResumeId(email, body.resumeId);
 
   const id = randomUUID();
   const now = new Date().toISOString();
-  const stored: StoredApplication = { id, ...fields, tailor, resumeId: null, createdAt: now, updatedAt: now };
+  const stored: StoredApplication = { id, ...fields, resumeId, createdAt: now, updatedAt: now };
 
   await db().runTransaction(async (tx) => {
     const owner = ownerDoc(email);
@@ -147,24 +141,24 @@ export const applicationCreate = privateEndpoint(async (body) => {
     tx.set(owner, { email, count: count + 1, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
     tx.set(items(email).doc(id), stored);
   });
-  return { application: summary(stored, null) };
+  return { application: summary(stored, resumeId) };
 });
 
-/** Changes only the fields that are present. `tailor: null` removes the tailor JSON. */
+/** Changes only the fields that are present. `resumeId: null` detaches the resume; a string attaches it (replacing any other). */
 export const applicationUpdate = privateEndpoint(async (body) => {
   const { email } = await requireSession(body.cookie, "features:basic");
-  const { limits, tailor: ctx } = tracker(body);
+  const { limits } = tracker(body);
   const { ref, application } = await readItem(email, body.id);
 
   const patch: Record<string, unknown> = checkPatch(body, limits);
-  if (body.tailor !== undefined) patch.tailor = body.tailor === null ? null : checkTailor(body.tailor, limits, ctx);
+  if (body.resumeId !== undefined) patch.resumeId = await checkResumeId(email, body.resumeId);
   patch.updatedAt = new Date().toISOString();
   await ref.update(patch);
   const next = { ...application, ...patch } as StoredApplication;
   return { application: summary(next, next.resumeId) };
 });
 
-/** Deletes an application and its tailor JSON; a resume already created from it is kept. */
+/** Deletes an application; an attached resume is kept. */
 export const applicationDelete = privateEndpoint(async (body) => {
   const { email } = await requireSession(body.cookie, "features:basic");
   const ref = itemRef(email, body.id);
@@ -179,47 +173,7 @@ export const applicationDelete = privateEndpoint(async (body) => {
   return { success: true };
 });
 
-/**
- * Creates a resume from the application's tailor JSON and links it. The resume goes through
- * `createResumeFor`, so it counts against the same cap as every other resume. When the application
- * already has a live linked resume that one is returned instead of creating another.
- */
-export const applicationCreateResume = privateEndpoint(async (body) => {
-  const { email, role } = await requireSession(body.cookie, "features:basic");
-  const config = readConfig(body.config);
-  const { ref, application } = await readItem(email, body.id);
-
-  if (application.tailor === null || application.tailor === undefined) {
-    throw new ApiError(400, "Add a tailor JSON to this application first.");
-  }
-  // Claim the application so a double click cannot create two resumes. The link is read inside the
-  // transaction: a call that started earlier may have linked a resume since this one began.
-  const claim = (ignoreLink: boolean) =>
-    db().runTransaction(async (tx) => {
-      const current = (await tx.get(ref)).data() as StoredApplication | undefined;
-      if (!current) throw new ApiError(404, "Application not found.");
-      if (!ignoreLink && current.resumeId) return current.resumeId;
-      if (current.resumeClaimAt && Date.now() - current.resumeClaimAt < CLAIM_MS) {
-        throw new ApiError(409, "A resume is already being created for this application.");
-      }
-      tx.update(ref, { resumeClaimAt: Date.now() });
-      return null;
-    });
-
-  const linked = await claim(false);
-  if (linked) {
-    const [exists] = await resumeFile(email, linked).exists();
-    if (exists) return { resumeId: linked, created: false };
-    await claim(true); // the linked resume was deleted: take the claim and create a new one
-  }
-
-  try {
-    const name = `${application.company} - ${application.role}`.slice(0, MAX_TITLE);
-    const { resume } = await createResumeFor(email, role, config, { title: name, data: application.tailor });
-    await ref.update({ resumeId: resume.id, resumeClaimAt: null, updatedAt: new Date().toISOString() });
-    return { resumeId: resume.id, created: true };
-  } catch (err) {
-    await ref.update({ resumeClaimAt: null });
-    throw err;
-  }
+/** Removed: resumes are attached with `applicationUpdate` now. Kept deployed (deleting it needs allow_destructive). */
+export const applicationCreateResume = privateEndpoint(async () => {
+  throw new ApiError(410, "This action was removed.");
 });
