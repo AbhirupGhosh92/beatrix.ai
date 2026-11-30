@@ -30,8 +30,8 @@ File set: `src/components/jobs/ApplicationForm.tsx`, `src/components/jobs/Applic
 
 File set: `src/components/resume/ResumeList.tsx`, `src/components/resume/ResumeBuilder.tsx`, `src/components/resume/ResumeEditor.tsx`, `src/components/resume/AttachedApplications.tsx` (new). Not `WorkspaceHeader.tsx` (the header gets no change).
 
-- [ ] 4.1 `AttachedApplications` (new): renders "Attached to" links `Company - Role` to `/job-tracker?open=<id>`; renders nothing when `applications` is absent or empty (D4, D10). Used in each `ResumeList` row and in `ResumeEditor` under the header from the cached `useListResumesQuery` entry for the open id. Scenarios: attached applications, not attached, tracker unavailable.
-- [ ] 4.2 Copy: Copy button per `ResumeList` row (disabled when `busy` or at the cap, same hint text), `ResumeBuilder` calls `useCopyResumeMutation` and keeps the list view; the success snackbar comes from notifications. Scenarios: copy a resume, copy is detached, base user at the cap (the error snackbar shows the server message). Verify in the browser: copy, copy at the cap, links to the tracker, deleting the application updates the list.
+- [x] 4.1 `AttachedApplications` (new): renders "Attached to" links `Company - Role` to `/job-tracker?open=<id>`; renders nothing when `applications` is absent or empty (D4, D10). Used in each `ResumeList` row and in `ResumeEditor` under the header from the cached `useListResumesQuery` entry for the open id. Scenarios: attached applications, not attached, tracker unavailable.
+- [x] 4.2 Copy: Copy button per `ResumeList` row (disabled when `busy` or at the cap, same hint text), `ResumeBuilder` calls `useCopyResumeMutation` and keeps the list view; the success snackbar comes from notifications. Scenarios: copy a resume, copy is detached, base user at the cap (the error snackbar shows the server message). Verify in the browser: copy, copy at the cap, links to the tracker, deleting the application updates the list.
 
 ## 5. Docs and cleanup (owner: architect)
 
