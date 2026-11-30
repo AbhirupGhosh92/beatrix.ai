@@ -366,6 +366,8 @@ def strip_redirections(tokens):
 
 
 def split_commands(command):
+    # Join backslash line continuations so a command split over lines stays one command
+    command = command.replace("\\\r\n", " ").replace("\\\n", " ")
     commands = []
     for line in command.splitlines():
         lexer = shlex.shlex(line, posix=True, punctuation_chars=True)
@@ -494,7 +496,7 @@ def main():
         payload = json.load(sys.stdin)
     except Exception:
         return 0
-    if payload.get("tool_name") != "Bash":
+    if not isinstance(payload, dict) or payload.get("tool_name") != "Bash":
         return 0
     command = (payload.get("tool_input") or {}).get("command") or ""
     cwd = payload.get("cwd")

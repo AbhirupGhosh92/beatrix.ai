@@ -353,7 +353,6 @@ src/
 │   ├── home-config.example.json
 │   ├── homeConfig.ts
 │   ├── profile.example.json
-│   ├── profile.json
 │   ├── profile.ts
 │   ├── resume-config.example.json
 │   └── resumeConfig.ts
