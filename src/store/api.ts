@@ -8,7 +8,7 @@ import { isRole } from '../lib/access.ts'
 import type { Role } from '../lib/access.ts'
 import { getIdToken } from '../lib/firebase.ts'
 import { clearUploadProgress, setUploadProgress } from '../lib/blogUploadProgress.ts'
-import type { ApplicationDetail, ApplicationInput, ApplicationList, ApplicationSummary, CreatedResume } from '../lib/applicationTypes.ts'
+import type { ApplicationInput, ApplicationList, ApplicationSummary } from '../lib/applicationTypes.ts'
 import type {
   BlogBookmarks,
   BlogImage,
@@ -290,6 +290,10 @@ export const api = createApi({
       query: (body) => ({ url: '/api/resumes', method: 'POST', body }),
       invalidatesTags: ['Resumes'],
     }),
+    copyResume: build.mutation<ResumeEnvelope, string>({
+      query: (copyFrom) => ({ url: '/api/resumes', method: 'POST', body: { copyFrom } }),
+      invalidatesTags: ['Resumes'],
+    }),
     saveResume: build.mutation<ResumeEnvelope, SaveResumeArg>({
       query: ({ id, title, data, structure, view, generation }) => ({
         url: `/api/resumes/${id}`,
@@ -308,24 +312,16 @@ export const api = createApi({
       query: () => ({ url: '/api/applications' }),
       providesTags: ['Applications'],
     }),
-    getApplication: build.query<{ application: ApplicationDetail }, string>({
-      query: (id) => ({ url: `/api/applications/${id}` }),
-      providesTags: (_r, _e, id) => [{ type: 'Application', id }],
-    }),
     createApplication: build.mutation<{ application: ApplicationSummary }, ApplicationInput>({
       query: (body) => ({ url: '/api/applications', method: 'POST', body }),
-      invalidatesTags: ['Applications'],
+      invalidatesTags: ['Applications', 'Resumes'],
     }),
     updateApplication: build.mutation<{ application: ApplicationSummary }, { id: string; input: ApplicationInput }>({
       query: ({ id, input }) => ({ url: `/api/applications/${id}`, method: 'PUT', body: input }),
-      invalidatesTags: (_r, _e, { id }) => ['Applications', { type: 'Application', id }],
+      invalidatesTags: ['Applications', 'Resumes'],
     }),
     deleteApplication: build.mutation<{ success: boolean }, string>({
       query: (id) => ({ url: `/api/applications/${id}`, method: 'DELETE' }),
-      invalidatesTags: ['Applications'],
-    }),
-    createTailoredResume: build.mutation<CreatedResume, string>({
-      query: (id) => ({ url: `/api/applications/${id}/resume`, method: 'POST' }),
       invalidatesTags: ['Applications', 'Resumes'],
     }),
 
@@ -396,12 +392,10 @@ export const {
   useDeleteResumeMutation,
   useListApplicationsQuery,
   useLazyListApplicationsQuery,
-  useGetApplicationQuery,
-  useLazyGetApplicationQuery,
   useCreateApplicationMutation,
   useUpdateApplicationMutation,
   useDeleteApplicationMutation,
-  useCreateTailoredResumeMutation,
+  useCopyResumeMutation,
   useListUsersQuery,
   useAdminSetUserMutation,
   useListOwnersQuery,

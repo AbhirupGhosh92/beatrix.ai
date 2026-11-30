@@ -1,6 +1,5 @@
 // Shapes shared by the application API routes and the job tracker UI.
 import type { TrackerStatus } from '../data/resumeConfig.ts'
-import type { ResumeData } from './resumeValidation.ts'
 
 export interface Application {
   id: string
@@ -15,21 +14,16 @@ export interface Application {
   notes: string
   /** Lowercase, de-duplicated. */
   labels: string[]
-  /** Id of the linked tailored resume, or null. */
+  /** Id of the attached resume, or null. */
   resumeId: string | null
   createdAt: string
   updatedAt: string
 }
 
-/** What the list returns: the tailor JSON itself is only sent when one application is opened. */
+/** What the list returns. */
 export interface ApplicationSummary extends Application {
   /** Title of the linked resume; only the list fills it (null or missing when unlinked). */
   resumeTitle?: string | null
-  hasTailor: boolean
-}
-
-export interface ApplicationDetail extends Application {
-  tailor: ResumeData | null
 }
 
 export interface TrackerLimits {
@@ -38,7 +32,6 @@ export interface TrackerLimits {
   maxNotesLength: number
   maxLabels: number
   maxLabelLength: number
-  maxTailorBytes: number
 }
 
 export interface ApplicationList {
@@ -49,7 +42,7 @@ export interface ApplicationList {
   cap: number | null
 }
 
-/** The editable fields; on update only the fields present change and `tailor: null` removes it. */
+/** The editable fields; on update only the fields present change. `resumeId: null` detaches the resume. */
 export interface ApplicationInput {
   company?: string
   role?: string
@@ -58,11 +51,5 @@ export interface ApplicationInput {
   appliedAt?: string
   notes?: string
   labels?: string[]
-  tailor?: unknown
-}
-
-export interface CreatedResume {
-  resumeId: string
-  /** false when the application already had a live linked resume. */
-  created: boolean
+  resumeId?: string | null
 }

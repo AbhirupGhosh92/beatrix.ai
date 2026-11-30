@@ -8,13 +8,14 @@ import { fitView, reorder, shift } from '../../lib/resume/view.ts'
 import type { BuilderConfig } from '../../lib/resumeTypes.ts'
 import { validateForGenerate, type Structure } from '../../lib/resumeValidation.ts'
 import { exportResume, saveBlob, type ExportFormat } from '../../lib/resume/export.ts'
-import { useGetResumeQuery, useSaveResumeMutation } from '../../store/api.ts'
+import { useGetResumeQuery, useListResumesQuery, useSaveResumeMutation } from '../../store/api.ts'
 import type { ApiError } from '../../store/api.ts'
 import { useAppDispatch, useAppSelector } from '../../store/hooks.ts'
 import { edited, loaded, saveFailed, saveStarted, saveSucceeded, snapshotOf } from '../../store/resumeWorkspace.ts'
 import type { Doc } from '../../store/resumeWorkspace.ts'
 import { ErrorState, SkeletonPage } from '../ui/Skeleton.tsx'
 import AiPanel from './AiPanel.tsx'
+import AttachedApplications from './AttachedApplications.tsx'
 import QuickActions from './QuickActions.tsx'
 import SidePanel, { type PanelTab } from './SidePanel.tsx'
 import StructureEditor from './StructureEditor.tsx'
@@ -56,6 +57,9 @@ export default function ResumeEditor({ id, config, onClose }: Props) {
   const { doc, saved, generation, status, message, loadedId } = useAppSelector((state) => state.resumeWorkspace)
   const resumeQuery = useGetResumeQuery(id, { refetchOnMountOrArgChange: true })
   const [saveResume] = useSaveResumeMutation()
+  const { attachedApplications } = useListResumesQuery(undefined, {
+    selectFromResult: ({ data }) => ({ attachedApplications: data?.resumes.find((resume) => resume.id === id)?.applications }),
+  })
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set())
   const [showAll, setShowAll] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
@@ -229,6 +233,8 @@ export default function ResumeEditor({ id, config, onClose }: Props) {
         onDownload={() => void download()}
         onLeave={leave}
       />
+
+      <AttachedApplications applications={attachedApplications} />
 
       {message && (
         <div role="alert" className="alert alert-error flex flex-wrap items-center justify-between gap-2">

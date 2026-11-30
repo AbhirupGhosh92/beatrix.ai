@@ -15,13 +15,17 @@ async function limits() {
   }
 }
 
-export const listResumes = async (cookie: string) =>
-  callCloudFunction<{ resumes: ResumeSummary[]; cap: number | null }>('resumeList', { cookie, config: await limits() })
+export const listResumes = async (cookie: string, includeApplications = false) =>
+  callCloudFunction<{ resumes: ResumeSummary[]; cap: number | null }>('resumeList', {
+    cookie,
+    ...(includeApplications ? { includeApplications: true } : {}),
+    config: await limits(),
+  })
 
 export const getResume = (cookie: string, id: string) =>
   callCloudFunction<ResumeEnvelope>('resumeGet', { cookie, id })
 
-export const createResume = async (cookie: string, input: { title: unknown; structure?: unknown; data?: unknown }) =>
+export const createResume = async (cookie: string, input: { title?: unknown; structure?: unknown; data?: unknown; copyFrom?: unknown }) =>
   callCloudFunction<ResumeEnvelope>('resumeCreate', { cookie, ...input, config: await limits() })
 
 export const saveResume = async (

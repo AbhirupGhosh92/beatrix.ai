@@ -197,9 +197,7 @@ src/
 │   │   ├── applications/
 │   │   │   ├── route.ts
 │   │   │   └── [id]/
-│   │   │       ├── route.ts
-│   │   │       └── resume/
-│   │   │           └── route.ts
+│   │   │       └── route.ts
 │   │   ├── auth/
 │   │   │   ├── me/
 │   │   │   │   └── route.ts
@@ -308,6 +306,7 @@ src/
 │   │   └── ThemeToggle.tsx
 │   ├── resume/
 │   │   ├── AiPanel.tsx
+│   │   ├── AttachedApplications.tsx
 │   │   ├── FieldInput.tsx
 │   │   ├── QuickActions.tsx
 │   │   ├── ResumeBuilder.tsx

@@ -7,6 +7,8 @@ export interface ResumeSummary {
   title: string
   updatedAt: string | null
   size: number
+  /** Applications this resume is attached to; only present when the job tracker is enabled. */
+  applications?: { id: string; company: string; role: string }[]
 }
 
 export interface Resume {
