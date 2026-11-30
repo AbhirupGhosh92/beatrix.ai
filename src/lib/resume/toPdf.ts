@@ -6,6 +6,7 @@ import { Document, Font, Page, Text, View, pdf, type DocumentProps } from '@reac
 import type { ResumeTemplate } from '../../data/resumeConfig.ts'
 import { isPdfSafe, type Block, type DocSection, type ResumeDocument } from './model.ts'
 import { PDF_FONTS, SPACING, tint } from './style.ts'
+import { traditionalRows } from './traditionalRows.ts'
 
 const GREY = '#555555'
 const MARGIN = 40
@@ -23,11 +24,14 @@ export function createPdfElement(doc: ResumeDocument, template: ResumeTemplate):
   const fonts = PDF_FONTS[font]
   const space = SPACING[spacing]
   const lineHeight = space.line
+  // The Traditional layout is plain black-on-white: every text uses the accent, nothing is grey.
+  const traditional = template.layout === 'traditional'
+  const ink: Style = traditional ? { color: accent } : {}
 
-  const text = (style: Style, value: string, key?: string) => h(Text, { key, style: { fontFamily: fonts.regular, fontSize: baseSize, lineHeight, ...style } }, safe(value))
+  const text = (style: Style, value: string, key?: string) => h(Text, { key, style: { fontFamily: fonts.regular, fontSize: baseSize, lineHeight, ...ink, ...style } }, safe(value))
 
   const bullet = (item: string, key: string) =>
-    h(View, { key, style: { flexDirection: 'row', marginBottom: 1 } }, text({ width: 10 }, '•'), text({ flex: 1 }, item))
+    h(View, { key, style: { flexDirection: 'row', marginBottom: 1, marginLeft: traditional ? 14 : 0 } }, text({ width: 10 }, '•'), text({ flex: 1 }, item))
 
   const renderBlock = (block: Block, key: string): ReactElement => {
     switch (block.kind) {
@@ -40,11 +44,29 @@ export function createPdfElement(doc: ResumeDocument, template: ResumeTemplate):
       case 'labelled':
         return h(
           Text,
-          { key, style: { fontFamily: fonts.regular, fontSize: baseSize, lineHeight, marginBottom: 2 } },
+          { key, style: { fontFamily: fonts.regular, fontSize: baseSize, lineHeight, marginBottom: 2, ...ink } },
           h(Text, { style: { fontFamily: fonts.bold } }, safe(`${block.label}: `)),
           safe(block.value),
         )
       case 'entry': {
+        if (traditional) {
+          const [firstBlock, ...restBlocks] = block.blocks
+          const rows = traditionalRows(block).map((row, i) =>
+            h(
+              View,
+              { key: `${key}-r${i}`, style: { flexDirection: 'row', justifyContent: 'space-between' } },
+              text({ fontFamily: fonts.bold, flex: 1, paddingRight: 8 }, row.left),
+              row.right ? text({ fontFamily: fonts.bold }, row.right) : null,
+            ),
+          )
+          // The rows and the first block never split from each other across a page.
+          return h(
+            View,
+            { key, style: { marginTop: space.entry, marginBottom: space.entry / 2 } },
+            h(View, { wrap: false }, ...rows, firstBlock ? renderBlock(firstBlock, `${key}-0`) : null),
+            ...restBlocks.map((inner, i) => renderBlock(inner, `${key}-${i + 1}`)),
+          )
+        }
         const title = h(
           Text,
           { style: { fontFamily: fonts.regular, fontSize: baseSize * 1.05, lineHeight, flex: 1, paddingRight: 8 } },
@@ -83,9 +105,9 @@ export function createPdfElement(doc: ResumeDocument, template: ResumeTemplate):
           {
             style: {
               fontFamily: fonts.bold,
-              fontSize: baseSize * 1.2,
+              fontSize: baseSize * (traditional ? 1.1 : 1.2),
               color: accent,
-              textTransform: font === 'serif' ? undefined : 'uppercase',
+              textTransform: font === 'serif' && !traditional ? undefined : 'uppercase',
               marginTop: space.section,
               marginBottom: space.entry,
               paddingBottom: 1,
@@ -101,7 +123,14 @@ export function createPdfElement(doc: ResumeDocument, template: ResumeTemplate):
     )
   }
 
-  const heading = h(
+  const heading = traditional
+    ? h(
+        View,
+        { key: 'heading' },
+        text({ fontFamily: fonts.bold, fontSize: baseSize * 1.8, textAlign: 'center', textTransform: 'uppercase', lineHeight: 1.15 }, doc.name),
+        doc.headline ? text({ fontFamily: fonts.bold, fontSize: baseSize * 1.3, textAlign: 'center' }, doc.headline) : null,
+      )
+    : h(
     View,
     { key: 'heading' },
     text({ fontFamily: fonts.bold, fontSize: baseSize * 2.3, color: accent, lineHeight: 1.15 }, doc.name),
@@ -126,6 +155,12 @@ export function createPdfElement(doc: ResumeDocument, template: ResumeTemplate):
         ),
         h(View, { style: { flex: 1 } }, ...main.map((section, i) => sectionView(section, `main-${i}`))),
       ),
+    ]
+  } else if (traditional) {
+    body = [
+      heading,
+      doc.contact.length > 0 ? text({ textAlign: 'center' }, doc.contact.join(' • '), 'contact') : h(View, { key: 'contact' }),
+      ...doc.sections.map((section, i) => sectionView(section, `s-${i}`)),
     ]
   } else {
     body = [
