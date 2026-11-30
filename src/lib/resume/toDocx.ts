@@ -15,6 +15,7 @@ import {
 import type { ResumeTemplate } from '../../data/resumeConfig.ts'
 import type { Block, ResumeDocument } from './model.ts'
 import { DOCX_FONTS, SPACING, bare } from './style.ts'
+import { traditionalRows } from './traditionalRows.ts'
 
 const BULLETS = 'resume-bullets'
 const PAGE_WIDTH = 11906 // A4 in twips
@@ -35,6 +36,7 @@ export async function toDocx(doc: ResumeDocument, template: ResumeTemplate): Pro
   const space = SPACING[spacing]
   const accentColor = bare(accent)
   const fontName = DOCX_FONTS[font]
+  const traditional = template.layout === 'traditional'
 
   const bullet = (text: string) =>
     new Paragraph({ children: runs(text), numbering: { reference: BULLETS, level: 0 }, spacing: { after: twip(1) } })
@@ -55,6 +57,20 @@ export async function toDocx(doc: ResumeDocument, template: ResumeTemplate): Pro
           }),
         ]
       case 'entry': {
+        if (traditional) {
+          const tabs = [{ type: TabStopType.RIGHT, position: TEXT_WIDTH }]
+          const out = traditionalRows(item).map(
+            (row, index) =>
+              new Paragraph({
+                ...(index === 0 ? { heading: HeadingLevel.HEADING_2 } : {}),
+                children: [new TextRun({ text: row.left, bold: true }), ...(row.right ? [new TextRun({ text: `\t${row.right}`, bold: index === 0 })] : [])],
+                tabStops: tabs,
+                keepNext: true,
+              }),
+          )
+          for (const inner of item.blocks) out.push(...block(inner))
+          return out
+        }
         const title: TextRun[] = [new TextRun({ text: item.primary, bold: true })]
         if (item.secondary) title.push(new TextRun({ text: `, ${item.secondary}` }))
         if (item.dates) title.push(new TextRun({ text: `\t${item.dates}`, bold: false, color: GREY }))
@@ -73,9 +89,20 @@ export async function toDocx(doc: ResumeDocument, template: ResumeTemplate): Pro
     }
   }
 
-  const children: Paragraph[] = [new Paragraph({ heading: HeadingLevel.TITLE, children: [new TextRun({ text: doc.name })] })]
-  if (doc.headline) children.push(new Paragraph({ children: runs(doc.headline, { color: accentColor }), spacing: { after: twip(2) } }))
-  if (doc.contact.length > 0) {
+  const children: Paragraph[] = [
+    new Paragraph({
+      heading: HeadingLevel.TITLE,
+      ...(traditional ? { alignment: AlignmentType.CENTER } : {}),
+      children: [new TextRun({ text: doc.name })],
+    }),
+  ]
+  if (traditional) {
+    if (doc.headline) children.push(new Paragraph({ alignment: AlignmentType.CENTER, children: runs(doc.headline), spacing: { after: twip(2) } }))
+    if (doc.contact.length > 0) {
+      children.push(new Paragraph({ alignment: AlignmentType.CENTER, children: runs(doc.contact.join(' • ')), spacing: { after: twip(space.section) } }))
+    }
+  } else if (doc.headline) children.push(new Paragraph({ children: runs(doc.headline, { color: accentColor }), spacing: { after: twip(2) } }))
+  if (!traditional && doc.contact.length > 0) {
     children.push(new Paragraph({ children: runs(doc.contact.join('  |  '), { color: GREY }), spacing: { after: twip(space.section) } }))
   }
   for (const section of doc.sections) {
@@ -89,9 +116,9 @@ export async function toDocx(doc: ResumeDocument, template: ResumeTemplate): Pro
     styles: {
       default: {
         document: { run: { font: fontName, size: half(baseSize) }, paragraph: { spacing: { line: Math.round(240 * space.line) } } },
-        title: { run: { font: fontName, size: half(baseSize * 2.3), bold: true, color: accentColor }, paragraph: { spacing: { after: twip(2) } } },
+        title: { run: { font: fontName, size: half(baseSize * 2.3), bold: true, allCaps: traditional ? true : undefined, color: accentColor }, paragraph: { spacing: { after: twip(2) } } },
         heading1: {
-          run: { font: fontName, size: half(baseSize * 1.2), bold: true, allCaps: font !== 'serif', color: accentColor },
+          run: { font: fontName, size: half(baseSize * 1.2), bold: true, allCaps: traditional || font !== 'serif', color: accentColor },
           paragraph: {
             spacing: { before: twip(space.section), after: twip(space.entry) },
             border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: accentColor, space: 1 } },
