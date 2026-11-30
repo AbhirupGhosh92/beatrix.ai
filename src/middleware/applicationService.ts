@@ -3,7 +3,6 @@
 // cap and rules.
 import 'server-only'
 import type {
-  ApplicationDetail,
   ApplicationInput,
   ApplicationList,
   ApplicationSummary,
@@ -23,9 +22,6 @@ async function config() {
 
 export const listApplications = async (cookie: string) =>
   callCloudFunction<ApplicationList>('applicationList', { cookie, config: await config() })
-
-export const getApplication = async (cookie: string, id: string) =>
-  callCloudFunction<{ application: ApplicationDetail }>('applicationGet', { cookie, id, config: await config() })
 
 export const createApplication = async (cookie: string, input: ApplicationInput) =>
   callCloudFunction<{ application: ApplicationSummary }>('applicationCreate', { cookie, ...input, config: await config() })

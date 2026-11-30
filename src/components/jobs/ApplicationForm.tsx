@@ -1,29 +1,17 @@
 'use client'
 
 import { useState } from 'react'
-import { skipToken } from '@reduxjs/toolkit/query/react'
-import dynamic from 'next/dynamic'
 import Link from 'next/link'
-import { ExternalLink, FilePlus, FileText, Loader2, Save, Trash2, X } from 'lucide-react'
+import { ExternalLink, FileText, Loader2, Save, Trash2, X } from 'lucide-react'
 import type { TrackerStatus } from '../../data/resumeConfig.ts'
 import type { ApplicationSummary, TrackerLimits } from '../../lib/applicationTypes.ts'
 import {
   useCreateApplicationMutation,
-  useCreateTailoredResumeMutation,
   useDeleteApplicationMutation,
-  useGetApplicationQuery,
+  useListResumesQuery,
   useUpdateApplicationMutation,
 } from '../../store/api.ts'
-import { useAppDispatch } from '../../store/hooks.ts'
-import { notify } from '../../store/notifications.ts'
-import { ErrorState, SkeletonText } from '../ui/Skeleton.tsx'
 import LabelInput from './LabelInput.tsx'
-
-// The CMS editor component (Monaco), loaded only when an application is being edited.
-const JsonEditor = dynamic(() => import('../ui/JsonEditor.tsx').then((module) => module.JsonEditor), {
-  ssr: false,
-  loading: () => <SkeletonText lines={6} />,
-})
 
 interface Props {
   /** The application being edited, or null for a new one. */
@@ -43,8 +31,8 @@ interface Draft {
   appliedAt: string
   notes: string
   labels: string[]
-  /** null until edited: the tailor JSON loaded for the application is shown until then. */
-  tailor: string | null
+  /** Id of the attached resume, or '' for none. */
+  resumeId: string
 }
 
 const today = () => new Date().toISOString().slice(0, 10)
@@ -58,34 +46,26 @@ function fromApplication(a: ApplicationSummary | null, statuses: TrackerStatus[]
     appliedAt: a?.appliedAt ?? today(),
     notes: a?.notes ?? '',
     labels: a?.labels ?? [],
-    tailor: null,
+    resumeId: a?.resumeId ?? '',
   }
 }
 
 export default function ApplicationForm({ application, statuses, limits, suggestions, onDeleted, onClose }: Props) {
-  const dispatch = useAppDispatch()
   const [createApplication] = useCreateApplicationMutation()
   const [updateApplication] = useUpdateApplicationMutation()
   const [deleteApplication] = useDeleteApplicationMutation()
-  const [createTailoredResume] = useCreateTailoredResumeMutation()
+  const resumesQuery = useListResumesQuery()
   const [draft, setDraft] = useState<Draft>(() => fromApplication(application, statuses))
   const [saved, setSaved] = useState<Draft>(draft)
   const [current, setCurrent] = useState<ApplicationSummary | null>(application)
-  // The application as opened: the tailor JSON is loaded once for it, not after every save.
-  const [opened] = useState(application)
   const [busy, setBusy] = useState(false)
   const [confirming, setConfirming] = useState(false)
 
-  // The tailor JSON is not in the list; load it when an application that has one is opened.
-  const detail = useGetApplicationQuery(opened?.hasTailor ? opened.id : skipToken)
-  const loadingTailor = Boolean(opened?.hasTailor) && detail.isLoading
-  // Saving while the load failed would wipe the stored JSON, so it stays blocked until it loads.
-  const tailorFailed = Boolean(opened?.hasTailor) && !detail.data && detail.isError
-  const loadedTailor = detail.data?.application.tailor ? JSON.stringify(detail.data.application.tailor, null, 2) : ''
-  const tailorText = (d: Draft) => d.tailor ?? loadedTailor
-
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft((d) => ({ ...d, [key]: value }))
-  const dirty = JSON.stringify({ ...draft, tailor: tailorText(draft) }) !== JSON.stringify({ ...saved, tailor: tailorText(saved) })
+  const dirty = JSON.stringify(draft) !== JSON.stringify(saved)
+  const resumes = resumesQuery.data?.resumes ?? []
+  // A resume that is no longer listed (deleted meanwhile) still shows as the current value.
+  const attached = resumes.find((r) => r.id === draft.resumeId)
 
   // API failures raise their own error snackbar (store), so this only guards against double sends.
   async function run(action: () => Promise<void>) {
@@ -99,36 +79,17 @@ export default function ApplicationForm({ application, statuses, limits, suggest
     }
   }
 
-  const save = async () => {
-    const text = tailorText(draft)
-    let tailor: unknown
-    if (text.trim() !== '') {
-      try {
-        tailor = JSON.parse(text)
-      } catch {
-        dispatch(notify('error', 'The tailor JSON is not valid JSON.'))
-        return
-      }
-    } else if (current?.hasTailor) {
-      tailor = null // cleared in the form: remove it
-    }
-    await run(async () => {
-      const { company, role, jobUrl, status, appliedAt, notes, labels } = draft
-      const input = { company, role, jobUrl, status, appliedAt, notes, labels, tailor }
+  const save = () =>
+    run(async () => {
+      const { company, role, jobUrl, status, appliedAt, notes, labels, resumeId } = draft
+      const input = { company, role, jobUrl, status, appliedAt, notes, labels, resumeId: resumeId || null }
       const { application: next } = current
         ? await updateApplication({ id: current.id, input }).unwrap()
         : await createApplication(input).unwrap()
+      const after = { ...draft, labels: next.labels, resumeId: next.resumeId ?? '' }
       setCurrent(next)
-      setSaved({ ...draft, labels: next.labels, tailor: text })
-      setDraft((d) => ({ ...d, labels: next.labels, tailor: text }))
-    })
-  }
-
-  const createResume = () =>
-    run(async () => {
-      if (!current) return
-      const { resumeId } = await createTailoredResume(current.id).unwrap()
-      setCurrent({ ...current, resumeId })
+      setSaved(after)
+      setDraft(after)
     })
 
   const remove = () =>
@@ -137,8 +98,6 @@ export default function ApplicationForm({ application, statuses, limits, suggest
       await deleteApplication(current.id).unwrap()
       onDeleted()
     })
-
-  const canCreateResume = current !== null && current.hasTailor && !current.resumeId && !dirty
 
   return (
     <form
@@ -201,34 +160,36 @@ export default function ApplicationForm({ application, statuses, limits, suggest
           <textarea className="textarea textarea-bordered min-h-24 w-full" maxLength={limits.maxNotesLength} value={draft.notes} onChange={(e) => set('notes', e.target.value)} />
         </label>
         <div className="flex flex-col gap-1 sm:col-span-2">
-          <span className="text-meta-strong font-semibold">Tailor JSON</span>
-          <span className="text-meta">Resume data for this job, in the same shape as a resume. Leave empty if you have none.</span>
-          {loadingTailor ? (
-            <SkeletonText lines={6} />
-          ) : tailorFailed ? (
-            <ErrorState message="Could not load the tailor JSON." onRetry={() => void detail.refetch()} />
+          <label className="text-meta-strong font-semibold" htmlFor="application-resume">Resume</label>
+          {resumesQuery.isError ? (
+            <span className="text-meta">Resumes are unavailable.</span>
+          ) : resumesQuery.isLoading ? (
+            <span className="text-meta">Loading your resumes...</span>
+          ) : resumes.length === 0 && !draft.resumeId ? (
+            <span className="text-meta">
+              You have no resumes yet. <Link className="text-brand" href="/resume-builder">Create one in the resume builder</Link>.
+            </span>
           ) : (
-            <JsonEditor label="Tailor JSON" height={280} value={tailorText(draft)} onChange={(value) => set('tailor', value)} />
+            <span className="flex flex-wrap items-center gap-2">
+              <select id="application-resume" className="select select-bordered min-w-0 flex-1" value={draft.resumeId} onChange={(e) => set('resumeId', e.target.value)}>
+                <option value="">None</option>
+                {resumes.map((r) => <option key={r.id} value={r.id}>{r.title || 'Untitled'}</option>)}
+                {draft.resumeId && !attached && <option value={draft.resumeId}>Resume no longer available</option>}
+              </select>
+              {attached && saved.resumeId === draft.resumeId && (
+                <Link className="button-secondary shrink-0" href={`/resume-builder?open=${attached.id}`}>
+                  <FileText size={16} /> Open {attached.title || 'Untitled'}
+                </Link>
+              )}
+            </span>
           )}
         </div>
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <button type="submit" className="button-primary" disabled={busy || loadingTailor || tailorFailed || draft.company.trim() === '' || draft.role.trim() === ''}>
+        <button type="submit" className="button-primary" disabled={busy || (current !== null && !dirty) || draft.company.trim() === '' || draft.role.trim() === ''}>
           {busy ? <Loader2 className="animate-spin" size={16} /> : <Save size={16} />} Save
         </button>
-        {current?.resumeId ? (
-          <Link className="button-secondary" href={`/resume-builder?open=${current.resumeId}`}>
-            <FileText size={16} /> Open tailored resume
-          </Link>
-        ) : (
-          current?.hasTailor && (
-            <button type="button" className="button-secondary" disabled={busy || !canCreateResume} onClick={() => void createResume()}>
-              <FilePlus size={16} /> Create tailored resume
-            </button>
-          )
-        )}
-        {current && dirty && current.hasTailor && !current.resumeId && <span className="text-meta">Save your changes first.</span>}
         {current && (
           <span className="ml-auto flex items-center gap-2">
             {confirming ? (

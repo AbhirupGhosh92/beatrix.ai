@@ -57,7 +57,6 @@ const SUCCESS: Record<string, (arg: Arg, result: Result) => string | null> = {
   createApplication: () => 'Application added.',
   updateApplication: () => 'Application updated.',
   deleteApplication: () => 'Application deleted.',
-  createTailoredResume: () => 'Tailored resume created.',
   copyResume: () => 'Resume copied.',
   tailorResume: () => 'Tailored suggestion ready.',
   skillMatch: () => 'Skill match ready.',
