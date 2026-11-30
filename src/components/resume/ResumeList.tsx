@@ -1,8 +1,9 @@
 'use client'
 
 import { useState } from 'react'
-import { FilePlus, FileText, Trash2 } from 'lucide-react'
+import { Copy, FilePlus, FileText, Trash2 } from 'lucide-react'
 import type { ResumeSummary } from '../../lib/resumeTypes.ts'
+import AttachedApplications from './AttachedApplications.tsx'
 
 interface Props {
   resumes: ResumeSummary[]
@@ -12,9 +13,10 @@ interface Props {
   onOpen: (id: string) => void
   onCreate: (title: string) => void
   onDelete: (id: string) => void
+  onCopy: (id: string) => void
 }
 
-export default function ResumeList({ resumes, cap, busy, onOpen, onCreate, onDelete }: Props) {
+export default function ResumeList({ resumes, cap, busy, onOpen, onCreate, onDelete, onCopy }: Props) {
   const [title, setTitle] = useState('My resume')
   const [confirming, setConfirming] = useState<string | null>(null)
   const atCap = cap !== null && resumes.length >= cap
@@ -50,10 +52,20 @@ export default function ResumeList({ resumes, cap, busy, onOpen, onCreate, onDel
               <div className="min-w-0">
                 <p className="truncate font-semibold">{resume.title}</p>
                 <p className="text-meta">Updated {resume.updatedAt ? new Date(resume.updatedAt).toLocaleString() : '-'}</p>
+                <AttachedApplications applications={resume.applications} />
               </div>
               <div className="flex items-center gap-2">
                 <button type="button" className="button-primary" onClick={() => onOpen(resume.id)}>
                   <FileText size={16} /> Open
+                </button>
+                <button
+                  type="button"
+                  className="button-secondary"
+                  disabled={busy || atCap}
+                  onClick={() => onCopy(resume.id)}
+                  aria-label={`Copy ${resume.title}`}
+                >
+                  <Copy size={16} /> Copy
                 </button>
                 {confirming === resume.id ? (
                   <>
