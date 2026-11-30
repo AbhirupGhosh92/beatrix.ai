@@ -15,7 +15,7 @@ export interface Application {
   notes: string
   /** Lowercase, de-duplicated. */
   labels: string[]
-  /** Id of the linked tailored resume, or null. */
+  /** Id of the attached resume, or null. */
   resumeId: string | null
   createdAt: string
   updatedAt: string
@@ -25,7 +25,8 @@ export interface Application {
 export interface ApplicationSummary extends Application {
   /** Title of the linked resume; only the list fills it (null or missing when unlinked). */
   resumeTitle?: string | null
-  hasTailor: boolean
+  /** @deprecated removed in group 3 with the tailor JSON UI; the API no longer sends it. */
+  hasTailor?: boolean
 }
 
 export interface ApplicationDetail extends Application {
@@ -38,7 +39,6 @@ export interface TrackerLimits {
   maxNotesLength: number
   maxLabels: number
   maxLabelLength: number
-  maxTailorBytes: number
 }
 
 export interface ApplicationList {
@@ -49,7 +49,7 @@ export interface ApplicationList {
   cap: number | null
 }
 
-/** The editable fields; on update only the fields present change and `tailor: null` removes it. */
+/** The editable fields; on update only the fields present change. `resumeId: null` detaches the resume. */
 export interface ApplicationInput {
   company?: string
   role?: string
@@ -58,6 +58,8 @@ export interface ApplicationInput {
   appliedAt?: string
   notes?: string
   labels?: string[]
+  resumeId?: string | null
+  /** @deprecated removed in group 3; the routes no longer forward it. */
   tailor?: unknown
 }
 
