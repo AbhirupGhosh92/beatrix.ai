@@ -2,6 +2,7 @@
 // Usage: node scripts/update-readme.mjs   (run automatically by .githooks/pre-push)
 import { readFileSync, writeFileSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
+import { execFileSync } from 'node:child_process'
 
 const README = 'README.md'
 const pkg = JSON.parse(readFileSync('package.json', 'utf8'))
@@ -12,9 +13,19 @@ const scriptsTable = [
   ...Object.entries(pkg.scripts).map(([k, v]) => `| \`npm run ${k}\` | \`${v}\` |`),
 ].join('\n')
 
+// Names git ignores (local-only files such as profile.json) stay out of the tree.
+function ignored(path) {
+  try {
+    execFileSync('git', ['check-ignore', '-q', path], { stdio: 'ignore' })
+    return true
+  } catch {
+    return false
+  }
+}
+
 function tree(dir, prefix = '') {
   const entries = readdirSync(dir)
-    .filter((n) => !n.startsWith('.'))
+    .filter((n) => !n.startsWith('.') && !ignored(join(dir, n)))
     .sort((a, b) => Number(statSync(join(dir, a)).isDirectory()) - Number(statSync(join(dir, b)).isDirectory()) || a.localeCompare(b))
   return entries.flatMap((name, i) => {
     const last = i === entries.length - 1
