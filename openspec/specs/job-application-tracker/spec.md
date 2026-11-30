@@ -1,7 +1,7 @@
 # job-application-tracker Specification
 
 ## Purpose
-Lets signed-in users keep a private list of the jobs they applied to with each one's status and date, and turn a tailor JSON stored on an application into a linked resume in the resume builder.
+Lets signed-in users keep a private list of the jobs they applied to with each one's status and date, and attach one of their resumes from the resume builder to each application.
 
 ## Requirements
 
@@ -36,7 +36,7 @@ The job tracker's top bar SHALL have a button that opens the resume builder, and
 - **THEN** the button is still reachable, showing at least its icon with an accessible name, and the top bar does not scroll horizontally
 
 ### Requirement: Application records
-A user SHALL be able to add, view, edit and delete applications. An application SHALL have a company, a role, a status and an applied date, and MAY have a link to the direct job posting, notes, labels and a tailor JSON. Company and role SHALL be required and text lengths SHALL be limited.
+A user SHALL be able to add, view, edit and delete applications. An application SHALL have a company, a role, a status and an applied date, and MAY have a link to the direct job posting, notes, labels and an attached resume. Company and role SHALL be required and text lengths SHALL be limited.
 
 #### Scenario: Add an application
 - **WHEN** a user saves a company, a role, a status and a date
@@ -56,7 +56,7 @@ A user SHALL be able to add, view, edit and delete applications. An application 
 
 #### Scenario: Delete an application
 - **WHEN** a user deletes an application
-- **THEN** it disappears from their list and its tailor JSON is removed with it, while a resume already created from it is kept
+- **THEN** it disappears from their list and its resume attachment is removed with it, while the resume is kept
 
 ### Requirement: Status from a configured set
 An application's status SHALL be one of the statuses in the resume config, which defaults to Saved, Applied, Interview, Offer, Rejected and Withdrawn. A status outside the set SHALL be rejected. An invalid status list in the config SHALL fall back to the default list.
@@ -169,70 +169,55 @@ A base user SHALL hold at most the number of applications set in the resume conf
 - **WHEN** an advanced user with more than 3 applications becomes a base user
 - **THEN** they can still open, edit and delete their applications but cannot add new ones until they hold fewer than 3
 
-### Requirement: Tailor JSON
-An application MAY hold a tailor JSON, which SHALL have the shape of a resume's data under the default structure. It SHALL be validated as a draft on save: unknown sections or fields, wrong types and over-long values are rejected, and empty or missing fields are accepted.
+### Requirement: Attach a resume to an application
+A user SHALL be able to attach one of their own resumes from the resume builder to an application by choosing it from a list of their resumes in the application form, change it to another, or remove it. An application SHALL have at most one attached resume, and one resume MAY be attached to any number of applications. Only the user's own resumes SHALL be attachable; another user's resume id SHALL be refused.
 
-#### Scenario: Valid tailor JSON
-- **WHEN** a user saves a tailor JSON that matches the structure
-- **THEN** it is stored with the application
+#### Scenario: Attach a resume
+- **WHEN** a user opens an application and chooses a resume from the list and saves
+- **THEN** the application shows that resume as attached
 
-#### Scenario: Partial tailor JSON
-- **WHEN** a user saves a tailor JSON with only a summary filled in
-- **THEN** it is stored
+#### Scenario: Change or remove
+- **WHEN** a user chooses a different resume, or removes the attachment, and saves
+- **THEN** the application shows the new resume, or none, and the resumes themselves are unchanged
 
-#### Scenario: Invalid tailor JSON
-- **WHEN** the text is not JSON, or has a section or field the structure does not define, or a value over its limit
-- **THEN** the save is rejected with the reasons and the stored tailor JSON is unchanged
+#### Scenario: One resume, many applications
+- **WHEN** a user attaches the same resume to two applications
+- **THEN** both applications show it and the resume exists once
 
-### Requirement: Create a tailored resume
-A user SHALL be able to create a resume from an application's tailor JSON with one action. The new resume SHALL appear in the resume builder with the tailor JSON as its content, be titled after the company and role, and be linked to the application. An application SHALL have at most one linked resume at a time.
+#### Scenario: At most one resume per application
+- **WHEN** a request tries to attach a second resume to an application that already has one
+- **THEN** the application holds only the latest chosen resume, never two
 
-#### Scenario: Create from tailor JSON
-- **WHEN** a user presses Create tailored resume on an application that has a tailor JSON
-- **THEN** a resume with that content exists in their resume list and the application shows a link to open it
+#### Scenario: Another user's resume
+- **WHEN** a request attaches a resume id that belongs to another user or does not exist
+- **THEN** it is rejected and the application is unchanged
 
-#### Scenario: No tailor JSON
-- **WHEN** an application has no tailor JSON
-- **THEN** the action is not offered and a direct request is rejected
+#### Scenario: No resumes yet
+- **WHEN** a user has no resumes
+- **THEN** the form says so and offers a link to the resume builder
 
-#### Scenario: Already linked
-- **WHEN** an application already has a linked resume that still exists
-- **THEN** the action opens that resume instead of creating another
+### Requirement: Link from an application to its resume
+An application with an attached resume SHALL show it by its title as a link that opens that resume in the resume builder, both in the application list and in the application form.
 
-#### Scenario: Linked resume deleted
-- **WHEN** the user deletes the linked resume in the resume builder
-- **THEN** the application no longer shows a link and the action is offered again
+#### Scenario: Open the attached resume
+- **WHEN** a user selects the attached resume of an application
+- **THEN** the resume builder opens that resume
 
-### Requirement: Tailored resumes use the resume cap
-A tailored resume SHALL count as a resume under the resume cap. A base user SHALL be refused a new tailored resume while holding the maximum number of resumes, and a role with `features:advanced` SHALL never be refused for the cap. The cap SHALL hold when requests arrive in parallel.
+#### Scenario: Attached resume deleted
+- **WHEN** the user deletes the attached resume in the resume builder
+- **THEN** the application shows no resume and one can be attached again
 
-#### Scenario: Base user at the cap
-- **WHEN** a base user with 3 resumes presses Create tailored resume
-- **THEN** it is refused with a message to delete a resume first, and the application is unchanged
+#### Scenario: Application deleted
+- **WHEN** a user deletes an application that has an attached resume
+- **THEN** the resume is kept
 
-#### Scenario: Slot freed
-- **WHEN** that user deletes a resume and tries again
-- **THEN** the tailored resume is created
+### Requirement: Open an application by link
+The job tracker SHALL open a given application of the signed-in user from `/job-tracker?open=<applicationId>`. An id that is not one of the user's applications SHALL open the list without an error page.
 
-#### Scenario: Advanced user
-- **WHEN** an advanced user with more than 3 resumes creates a tailored resume
-- **THEN** it is created
+#### Scenario: Open by link
+- **WHEN** a user follows a link to `/job-tracker?open=<id>` for their application
+- **THEN** the tracker opens with that application's form shown
 
-#### Scenario: Parallel creates
-- **WHEN** a base user with 2 resumes triggers two tailored resumes at the same time
-- **THEN** exactly one succeeds
-
-### Requirement: Tailor JSON uses the shared JSON editor
-The application form SHALL edit the tailor JSON in the same JSON editor component as the CMS editor and SHALL NOT use a plain text area. Validation and storage of the tailor JSON SHALL be unchanged, including accepting a summary written either as a single object or as a list of variants.
-
-#### Scenario: Edit the tailor JSON
-- **WHEN** a user opens an application that has a tailor JSON
-- **THEN** it is shown in the shared JSON editor and can be changed there
-
-#### Scenario: Invalid tailor JSON
-- **WHEN** a user saves text that is not valid JSON or does not fit the structure
-- **THEN** the save is rejected with the reasons and the stored tailor JSON is unchanged
-
-#### Scenario: Older summary shape
-- **WHEN** a tailor JSON written before summary variants is saved or used to create a resume
-- **THEN** it is accepted and the summary becomes the single active variant
+#### Scenario: Unknown id
+- **WHEN** the id is not one of the user's applications
+- **THEN** the list is shown and no application is opened
