@@ -16,4 +16,4 @@ Files: `src/lib/resume/toDocx.ts`
 ## 4. Docs and spec (owner: architect, last)
 Files: `CLAUDE.md`, and the spec delta only if the PO amends the mapping wording
 - [x] 4.1 Add Traditional (layout, D2 slot rule, admin adds it to a stored config) to the resume builder paragraph of `CLAUDE.md`.
-- [ ] 4.2 Run `npm run check`, `npm run build`, `openspec validate traditional-resume-template --strict`.
+- [x] 4.2 Run `npm run check`, `npm run build`, `openspec validate traditional-resume-template --strict`.
