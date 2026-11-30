@@ -98,6 +98,13 @@
       "enabled": true,
       "layout": "sidebar",
       "style": { "font": "sans", "baseSize": 10, "accent": "#7c3aed", "spacing": "compact" }
+    },
+    {
+      "id": "traditional",
+      "label": "Traditional",
+      "enabled": true,
+      "layout": "traditional",
+      "style": { "font": "serif", "baseSize": 11, "accent": "#000000", "spacing": "normal" }
     }
   ],
   "tracker": {
