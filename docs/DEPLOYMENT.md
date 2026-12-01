@@ -303,7 +303,7 @@ gate is `src/proxy.ts`, backed by the private `sessionCreate` and `sessionVerify
 description is in `CLAUDE.md` (Access control) and the spec `openspec/specs/access-control/`.
 
 - **Roles** live in `allowed_emails/{email}.role`: `reader` (default when unset), `user-base`,
-  `user-advanced`, `admin`. Entries with `admin: true` and no `role` (the ones Terraform used to seed) are admins, so
+  `user-advanced`, `admin`, and the separate `notebook-creator` (see `docs/ROLES.md`). Entries with `admin: true` and no `role` (the ones Terraform used to seed) are admins, so
   existing environments keep working. `allowed: false` removes access; deleting the document only resets the user to a new `reader` at their next sign-in.
 - **First sign-in:** a verified Google account with no `allowed_emails/{email}` document is registered as a
   `reader` and signed in; `allowed: false` stays refused.
@@ -677,3 +677,8 @@ The release is **cut by a successful prod run**, and only then. After stages 1 a
 The prod run's Verify stage refuses early (before any plan) when the commit is not on `main`, `RELEASE_NOTES.md` is missing or empty, or `release/<version>` or `v<version>` already exists at a different commit. Running prod again for the same commit and version updates the release and creates nothing twice. Pushing a release branch publishes nothing, and a prod run that fails at any stage cuts nothing. The site shows the latest release version and notes in a modal at the bottom of the home page.
 
 - **Retired function kept as a stub.** `applicationCreateResume` (the old "Create tailored resume" action, removed in OpenSpec change `attach-resume-to-application`, issue #152) is still exported and listed in `function_names`, but only answers 410; the site no longer calls it. Deleting it would be a delete of a `google_cloudfunctions2_function`, which the plan guard blocks unless the owner runs the deploy with `allow_destructive` (section 11), so removing the export and the `function_names` entry is a separate follow-up the owner decides.
+
+## Notebooks (OpenSpec change `notebooks`)
+
+- **Nothing new is provisioned.** The notebook actions are part of the existing `blog` function (no new function, no `function_names` entry), notebooks are the Firestore collection `notebooks` and objects under `notebooks/` in the existing `<project>-blog` bucket (versioned, 30-day noncurrent retention), and `notebook-config.json` is read through the existing `getConfig`. No Terraform, IAM, secret or cost change; an unpublished or deleted notebook's snapshot stays recoverable by the owner in the bucket's noncurrent versions for 30 days (never public).
+- **Running code is refused on dev and prod.** The runner is available only when `NODE_ENV=development` and no Cloud Run marker (`K_SERVICE`, `K_REVISION`, `K_CONFIGURATION`) is set; App Hosting runs `next start` (`production`) on Cloud Run, so both conditions fail independently there. Never set `NODE_ENV=development` on a deployed backend. After a deploy, `GET /api/notebooks/runner` as a notebook creator must answer `available: false`.
