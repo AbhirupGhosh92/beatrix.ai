@@ -56,6 +56,9 @@ export async function proxy(request: NextRequest) {
       : NextResponse.rewrite(new URL('/_not-found', request.url), { status: 404 })
   }
 
+  // TODO(notebooks 7.x architect): enabled gate. Answer 404 for isNotebookRoute(pathname) while
+  // getNotebookConfig().enabled is false (needs src/middleware/notebookConfigService.ts from group 2).
+
   // A switchable feature exists only while its menu item is enabled; getProfile() never throws and
   // falls back to the example (item off), so an unreadable config keeps the route closed.
   const itemId = featureItemId(pathname)
