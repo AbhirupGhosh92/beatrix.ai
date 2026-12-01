@@ -7,6 +7,14 @@ A user holding `notebook:write` SHALL be able to import a Jupyter notebook file 
 - **WHEN** a notebook creator imports a valid `.ipynb` file made in JupyterLab
 - **THEN** it appears in their list and opening it shows the same cells in the same order with their saved outputs
 
+#### Scenario: Create and edit
+- **WHEN** an author imports a file, then changes the notebook's title and description and saves
+- **THEN** the list and the notebook show the new title and description and the cells are unchanged
+
+#### Scenario: Saved outputs
+- **WHEN** an author reopens an imported notebook
+- **THEN** it shows the outputs saved in the file without running anything
+
 #### Scenario: Replace content
 - **WHEN** an author imports a newer version of the file onto an existing notebook
 - **THEN** the notebook shows the new cells and the public page is unchanged until it is published again
@@ -30,7 +38,7 @@ An author SHALL be able to publish an imported notebook as a public, read-only p
 - **WHEN** an author publishes a notebook
 - **THEN** a visitor who is not signed in can open its page and sees its cells and outputs
 
-#### Scenario: Later changes
+#### Scenario: Later edits
 - **WHEN** an author imports a newer file without publishing again
 - **THEN** the public page keeps showing the previously published content
 
@@ -49,6 +57,10 @@ Imported notebooks SHALL be sanitised when stored and rendered so that nothing i
 - **WHEN** an imported notebook has an HTML output containing a script tag or an event handler
 - **THEN** that output is dropped with a notice and nothing in the page can execute
 
+#### Scenario: Script in output
+- **WHEN** a notebook output contains a script tag or an event handler
+- **THEN** the page shows no active script and nothing in it executes
+
 #### Scenario: Chart image
 - **WHEN** an imported notebook has a PNG chart output
 - **THEN** the published page shows the image
@@ -64,11 +76,13 @@ The number of notebooks per author, the size of an imported file, cells per note
 - **WHEN** an author imports a file larger than the limit
 - **THEN** it is refused with a message naming the limit and nothing is stored
 
-#### Scenario: Output too large
+#### Scenario: Too large an output
 - **WHEN** one output in the file exceeds the output limit
 - **THEN** that output is cut or dropped with a visible notice and the rest imports
 
-### Requirement: Server-ready design
+## ADDED Requirements
+
+### Requirement: Standard notebook format
 Notebooks SHALL be stored in the standard notebook format so that any tool, including a future server-side runner, can read them, and storing and publishing SHALL NOT depend on where the notebook was written or run.
 
 #### Scenario: Same file elsewhere
@@ -80,3 +94,7 @@ Notebooks SHALL be stored in the standard notebook format so that any tool, incl
 ### Requirement: Local execution only
 **Reason**: The owner decided to write and run notebooks in real JupyterLab on their own machine; the site only imports and publishes. Removing code execution from the site also removes its most sensitive capability.
 **Migration**: Run notebooks in JupyterLab locally, then import the `.ipynb` file. No stored data depends on the removed behavior (the first version was never merged).
+
+### Requirement: Server-ready design
+**Reason**: Replaced by "Standard notebook format"; there is no runner in the site any more, so the runner-independence scenario no longer applies.
+**Migration**: None.
