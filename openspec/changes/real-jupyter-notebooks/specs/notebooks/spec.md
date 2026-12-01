@@ -51,7 +51,7 @@ An author SHALL be able to publish an imported notebook as a public, read-only p
 - **THEN** the response is not found
 
 ### Requirement: Safe output rendering
-Imported notebooks SHALL be sanitised when stored and rendered so that nothing in them can run script, load active content or alter the page. Text, error, stream and PNG, JPEG, GIF and WebP image outputs SHALL be kept; HTML, SVG, JavaScript, widget and any other output type SHALL be dropped and replaced by a visible notice that an output was removed. Text cells SHALL render as Markdown without raw HTML.
+Imported notebooks SHALL be sanitised when stored and rendered so that nothing in them can run script, load active content or alter the page. Text, error, stream and PNG, JPEG, GIF and WebP image outputs SHALL be kept; HTML, SVG, JavaScript, widget and any other output type SHALL be dropped. When an output keeps an allowed format next to a dropped one (such as a table with HTML and plain text), the allowed format is shown; when nothing renderable remains, a visible notice says an output was removed. Text cells SHALL render as Markdown without raw HTML.
 
 #### Scenario: Script in an HTML output
 - **WHEN** an imported notebook has an HTML output containing a script tag or an event handler
