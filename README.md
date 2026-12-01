@@ -150,6 +150,7 @@ The deploy pipeline never destroys data (plans that delete or replace stateful r
 | `npm run typecheck` | `next typegen && tsc --noEmit` |
 | `npm run lint:fix` | `eslint . --fix` |
 | `npm run check:blog` | `npm run functions:build && node --experimental-strip-types --no-warnings scripts/check-blog-contract.mjs` |
+| `npm run check:notebooks` | `npm run functions:build && node --experimental-strip-types --no-warnings scripts/check-notebook-doc.mjs && node --experimental-strip-types --no-warnings scripts/check-notebook-access.mjs && node --experimental-strip-types --no-warnings scripts/check-notebook-runner.mjs && node --experimental-strip-types --no-warnings scripts/check-notebook-render.mjs` |
 | `npm run check` | `npm run typecheck && npm run lint` |
 | `npm run clean` | `rm -rf .next out next-env.d.ts *.tsbuildinfo` |
 | `npm run functions:build` | `pnpm --prefix functions run build` |
@@ -217,6 +218,25 @@ src/
 │   │   │       └── route.ts
 │   │   ├── bookmarks/
 │   │   │   └── route.ts
+│   │   ├── notebook/
+│   │   │   └── headers/
+│   │   │       └── route.ts
+│   │   ├── notebooks/
+│   │   │   ├── route.ts
+│   │   │   ├── [id]/
+│   │   │   │   ├── route.ts
+│   │   │   │   ├── interrupt/
+│   │   │   │   │   └── route.ts
+│   │   │   │   ├── publish/
+│   │   │   │   │   └── route.ts
+│   │   │   │   ├── restart/
+│   │   │   │   │   └── route.ts
+│   │   │   │   └── run/
+│   │   │   │       └── route.ts
+│   │   │   ├── config/
+│   │   │   │   └── route.ts
+│   │   │   └── runner/
+│   │   │       └── route.ts
 │   │   ├── posts/
 │   │   │   └── [id]/
 │   │   │       ├── bookmark/
@@ -245,6 +265,12 @@ src/
 │   │   └── page.tsx
 │   ├── job-tracker/
 │   │   ├── layout.tsx
+│   │   └── page.tsx
+│   ├── notebook/
+│   │   ├── page.tsx
+│   │   └── [id]/
+│   │       └── page.tsx
+│   ├── notebooks/
 │   │   └── page.tsx
 │   ├── posts/
 │   │   └── [id]/
@@ -304,6 +330,16 @@ src/
 │   │   ├── RouteProgress.tsx
 │   │   ├── StoreProvider.tsx
 │   │   └── ThemeToggle.tsx
+│   ├── notebooks/
+│   │   ├── CellEditor.tsx
+│   │   ├── NotebookContent.tsx
+│   │   ├── NotebookEditor.tsx
+│   │   ├── NotebookList.tsx
+│   │   ├── NotebooksPage.tsx
+│   │   ├── NotebookTextCell.tsx
+│   │   ├── OutputView.tsx
+│   │   ├── PublishPanel.tsx
+│   │   └── RunControls.tsx
 │   ├── resume/
 │   │   ├── AiPanel.tsx
 │   │   ├── AttachedApplications.tsx
@@ -351,6 +387,8 @@ src/
 │   ├── configFiles.ts
 │   ├── home-config.example.json
 │   ├── homeConfig.ts
+│   ├── notebook-config.example.json
+│   ├── notebookConfig.ts
 │   ├── profile.example.json
 │   ├── profile.ts
 │   ├── resume-config.example.json
@@ -377,6 +415,10 @@ src/
 │   ├── jsonDefaults.ts
 │   ├── jsonTree.ts
 │   ├── navigationProgress.ts
+│   ├── notebookConfigSanitize.ts
+│   ├── notebookDoc.ts
+│   ├── notebookResponses.ts
+│   ├── notebookRunnerEnv.ts
 │   ├── readerPrefs.ts
 │   ├── readTime.ts
 │   ├── resumeConfigSanitize.ts
@@ -403,6 +445,8 @@ src/
 │   ├── cloudFunctions.ts
 │   ├── configService.ts
 │   ├── homeConfigService.ts
+│   ├── notebookConfigService.ts
+│   ├── notebookService.ts
 │   ├── profileService.ts
 │   ├── releaseService.ts
 │   ├── resumeAdminService.ts
@@ -410,7 +454,12 @@ src/
 │   ├── resumeService.ts
 │   ├── routeHelpers.ts
 │   ├── sessionService.ts
-│   └── userService.ts
+│   ├── userService.ts
+│   └── notebookRunner/
+│       ├── access.ts
+│       ├── index.ts
+│       ├── local.ts
+│       └── types.ts
 ├── store/
 │   ├── api.ts
 │   ├── hooks.ts
@@ -434,6 +483,8 @@ src/
     │   ├── google-signin.css
     │   ├── landing.css
     │   ├── navigation.css
+    │   ├── notebook-content.css
+    │   ├── notebook-editor.css
     │   ├── release-notes.css
     │   ├── rich-editor.css
     │   ├── skills-tabs.css
