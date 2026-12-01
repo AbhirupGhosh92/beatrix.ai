@@ -6,7 +6,7 @@ Waves run in order: **W0** group 1 (architect), **W1** group 2 (builder-1), **W2
 
 File set: `scripts/notebook-kernel/`, `scripts/check-notebook-runner.mjs`, `src/middleware/notebookRunner/`, `src/lib/notebookRunnerEnv.ts`, `src/app/api/notebooks/runner/`, `src/app/api/notebooks/[id]/run/`, `.../interrupt/`, `.../restart/`, `src/components/notebooks/NotebookEditor.tsx`, `CellEditor.tsx`, `RunControls.tsx`, `src/styles/components/notebook-editor.css`, `src/index.css` (drop its `@import`), `src/components/notebooks/NotebooksPage.tsx` (list only for now), `src/store/api.ts` (run, interrupt, restart, runner endpoints and the `Runner` tag), `src/lib/notebookResponses.ts` (`RunnerStatus`), `package.json` (the runner script out of `check:notebooks`).
 
-- [ ] 1.1 Delete the runner, kernel, run routes, editor components and their client endpoints; the workspace temporarily shows only the list with open disabled. Verify: `npm run check` and `npm run build` pass; `grep -rn "notebookRunner\|notebook-kernel\|useRunNotebook\|RunControls" src scripts package.json` finds nothing.
+- [x] 1.1 Delete the runner, kernel, run routes, editor components and their client endpoints; the workspace temporarily shows only the list with open disabled. Verify: `npm run check` and `npm run build` pass; `grep -rn "notebookRunner\|notebook-kernel\|useRunNotebook\|RunControls" src scripts package.json` finds nothing.
 
 ## 2. Standard format, sanitiser, renderer, config (owner: builder-1, W1; needs 1 merged)
 

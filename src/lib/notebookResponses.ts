@@ -32,12 +32,6 @@ export interface PublicNotebook extends NotebookHeader {
   notebook: Notebook
 }
 
-/** `GET /api/notebooks/runner`. */
-export interface RunnerStatus {
-  available: boolean
-  kind: 'local' | null
-}
-
 // The `blog` Cloud Function wraps its notebook answers ({ notebook }, { notebooks }, { headers }); the
 // site's API returns the flat shapes above. These pure helpers unwrap AND check the shape, copying
 // only whitelisted fields, so a contract mismatch throws loudly and nothing private can leak through.
