@@ -19,6 +19,7 @@ import {
   type BlogConfig,
 } from "./blogValidation";
 import { createEngagementActions, deleteEngagement } from "./blogEngagement";
+import { createNotebookActions } from "./notebooks";
 
 /*
  * The whole blog backend is ONE private function, `blog`, that dispatches on `body.action`.
@@ -93,6 +94,11 @@ import { createEngagementActions, deleteEngagement } from "./blogEngagement";
  * commentRemove  { id, commentId }          -> { commentCount }  (writer, post author or admin;
  *              403 otherwise, 404 missing)
  * Deleting a post also deletes its engagement data; unpublishing keeps it.
+ *
+ * Notebooks (notebooks.ts; Firestore `notebooks/{id}`, objects `notebooks/<id>/draft.json` and
+ * `published.json` in this bucket; the session needs notebook:write, config = notebook-config limits):
+ * nbList, nbGet, nbSave, nbDelete, nbPublish, nbUnpublish (authors; contract in notebooks.ts) and the
+ * public, cookie-less nbHeaders and nbPublicGet.
  *              The public actions build their output from explicit field lists; the author email is
  *              never returned, `authorName` is the author's display name limited to 60 characters
  *              ("Author" when empty or containing "@").
@@ -427,6 +433,8 @@ async function publicImageGet(body: Body) {
 
 const engagement = createEngagementActions({ loadPublished, authorNames, authorFallback: AUTHOR_FALLBACK });
 
+const notebooks = createNotebookActions({ authorNames, authorFallback: AUTHOR_FALLBACK });
+
 const ACTIONS: Record<string, (body: Body) => Promise<unknown>> = {
   list,
   get,
@@ -438,6 +446,7 @@ const ACTIONS: Record<string, (body: Body) => Promise<unknown>> = {
   publicGet,
   publicImageGet,
   ...engagement,
+  ...notebooks,
 };
 
 export const blog = privateEndpoint(async (body) => {
