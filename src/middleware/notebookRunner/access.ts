@@ -5,6 +5,8 @@ import { can } from '../../lib/access.ts'
 import { isLoopbackHost, isSameOrigin, RUNNER_UNAVAILABLE_MESSAGE } from '../../lib/notebookRunnerEnv.ts'
 import type { NotebookConfig } from '../../data/notebookConfig.ts'
 import { getNotebookConfig } from '../notebookConfigService.ts'
+import { getNotebook } from '../notebookService.ts'
+import { CloudFunctionError } from '../cloudFunctions.ts'
 import { NO_STORE, failure, sessionCookie, unauthorized } from '../routeHelpers.ts'
 import { verifySession, type Session } from '../sessionService.ts'
 import { getRunner } from './index.ts'
@@ -20,11 +22,16 @@ const deny = (status: number, error: string) => NextResponse.json({ error }, { s
  * has nothing to look up and is namespaced by the verified email, so it is the caller's own kernel.
  * Throws RunnerError(404) otherwise.
  */
-export async function assertNotebookAccess(session: Session, id: string): Promise<void> {
-  void session
+export async function assertNotebookAccess(cookie: string, id: string): Promise<void> {
   if (!SAFE_ID.test(id)) throw new RunnerError(404, 'Not found.')
   if (id.startsWith(DRAFT_PREFIX)) return
-  // TODO(architect integration): verify ownership through the notebook service (nbGet; a non-owner id is a 404).
+  // A saved notebook must be the caller's (the function answers 404 for another author's id).
+  try {
+    await getNotebook(cookie, id)
+  } catch (err) {
+    if (err instanceof CloudFunctionError && err.status === 404) throw new RunnerError(404, 'Not found.')
+    throw err
+  }
 }
 
 export interface RunnerGuard {
@@ -53,7 +60,7 @@ export async function runnerGuard(request: NextRequest, id: string): Promise<Run
       return deny(415, 'Content-Type must be application/json.')
     }
     if (!isSameOrigin(request.headers.get('origin'), host)) return deny(403, 'Cross-origin requests are not allowed.')
-    await assertNotebookAccess(session, id)
+    await assertNotebookAccess(sessionCookie(request) ?? '', id)
     return { session, runner, config, ctx: { email: session.email, notebookId: id } }
   } catch (err) {
     if (err instanceof RunnerError) return deny(err.status, err.message)
