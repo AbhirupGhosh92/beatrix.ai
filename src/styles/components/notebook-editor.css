@@ -1,0 +1,46 @@
+/* Notebook authoring workspace (OpenSpec change notebooks). Theme tokens only. */
+.notebook-badge {
+  @apply rounded-field border border-base-300 bg-base-100 px-2 py-0.5 text-xs font-semibold;
+}
+
+.notebook-badge[data-status="published"] {
+  border-color: var(--color-success);
+  color: var(--color-success);
+}
+
+.notebook-badge[data-status="dirty"] {
+  border-color: var(--color-warning);
+  color: var(--color-warning);
+}
+
+.notebook-editor-cell {
+  min-width: 0;
+}
+
+.notebook-editor-cell[data-running="true"] {
+  border-color: var(--color-primary);
+}
+
+.notebook-code-input,
+.notebook-text-input {
+  @apply rounded-field w-full resize-none border border-base-300 bg-base-100 p-3 text-sm text-base-content;
+  overflow: hidden;
+}
+
+.notebook-code-input {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  tab-size: 4;
+  white-space: pre;
+  overflow-x: auto;
+}
+
+.notebook-code-input:focus-visible,
+.notebook-text-input:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+
+.notebook-cell-preview {
+  min-width: 0;
+  overflow-x: auto;
+}
