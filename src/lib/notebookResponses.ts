@@ -2,6 +2,7 @@
 // Owned by the architect (the contract between the groups); never contains an author email except
 // in the admin-only `authorEmail` of a summary.
 import type { NotebookHeader } from '../data/notebookConfig.ts'
+import { parseStoredNotebook } from './notebookDoc.ts'
 import type { Notebook } from './notebookDoc.ts'
 
 export type NotebookStatus = 'draft' | 'published'
@@ -35,4 +36,78 @@ export interface PublicNotebook extends NotebookHeader {
 export interface RunnerStatus {
   available: boolean
   kind: 'local' | null
+}
+
+// The `blog` Cloud Function wraps its notebook answers ({ notebook }, { notebooks }, { headers }); the
+// site's API returns the flat shapes above. These pure helpers unwrap AND check the shape, copying
+// only whitelisted fields, so a contract mismatch throws loudly and nothing private can leak through.
+type Wrapped = Record<string, unknown>
+
+function field(response: unknown, key: string, label: string): unknown {
+  if (typeof response !== 'object' || response === null || !(key in response)) {
+    throw new Error(`blog function: "${label}" response has no "${key}" field`)
+  }
+  return (response as Wrapped)[key]
+}
+
+function summaryOf(raw: Wrapped): NotebookSummary {
+  const out: NotebookSummary = {
+    id: raw.id as string,
+    title: raw.title as string,
+    description: raw.description as string,
+    status: raw.status === 'published' ? 'published' : 'draft',
+    cellCount: raw.cellCount as number,
+    version: raw.version as number,
+    createdAt: raw.createdAt as string,
+    updatedAt: raw.updatedAt as string,
+    publishedAt: (raw.publishedAt as string | null) ?? null,
+  }
+  if (typeof raw.authorEmail === 'string') out.authorEmail = raw.authorEmail
+  return out
+}
+
+export function unwrapNotebookList(response: unknown): { notebooks: NotebookSummary[]; canSeeAll: boolean } {
+  const list = field(response, 'notebooks', 'nbList')
+  if (!Array.isArray(list)) throw new Error('blog function: "notebooks" is not a list')
+  return {
+    notebooks: list.map((n) => summaryOf(n as Wrapped)),
+    canSeeAll: (response as Wrapped).canSeeAll === true,
+  }
+}
+
+export function unwrapNotebook(response: unknown): StoredNotebook {
+  const raw = field(response, 'notebook', 'nbGet/nbSave')
+  if (typeof raw !== 'object' || raw === null || typeof (raw as Wrapped).id !== 'string') {
+    throw new Error('blog function: "notebook" is not a notebook')
+  }
+  const r = raw as Wrapped
+  return { ...summaryOf(r), notebook: parseStoredNotebook(r.notebook) }
+}
+
+export function unwrapNotebookHeaders(response: unknown): NotebookHeader[] {
+  const headers = field(response, 'headers', 'nbHeaders')
+  if (!Array.isArray(headers)) throw new Error('blog function: "headers" is not a list')
+  return headers.map(({ id, title, description, publishedAt, authorName }) => ({
+    id,
+    title,
+    description,
+    publishedAt,
+    authorName,
+  }))
+}
+
+export function unwrapPublicNotebook(response: unknown): PublicNotebook {
+  const raw = field(response, 'notebook', 'nbPublicGet')
+  if (typeof raw !== 'object' || raw === null || typeof (raw as Wrapped).id !== 'string') {
+    throw new Error('blog function: "notebook" is not a notebook')
+  }
+  const { id, title, description, publishedAt, authorName, notebook } = raw as Wrapped
+  return {
+    id: id as string,
+    title: title as string,
+    description: description as string,
+    publishedAt: publishedAt as string,
+    authorName: authorName as string,
+    notebook: parseStoredNotebook(notebook),
+  }
 }

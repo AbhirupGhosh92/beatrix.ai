@@ -19,6 +19,9 @@ import type {
   PostEngagement,
 } from '../lib/blogTypes.ts'
 import type { BlogEditorConfig, BlogHeader } from '../data/blogConfig.ts'
+import type { NotebookEditorConfig, NotebookHeader } from '../data/notebookConfig.ts'
+import type { Notebook, RunResult } from '../lib/notebookDoc.ts'
+import type { NotebookSummary, RunnerStatus, StoredNotebook } from '../lib/notebookResponses.ts'
 import type { BuilderConfig, ResumeEnvelope, ResumeSummary } from '../lib/resumeTypes.ts'
 import type { ResumeData, ResumeView, Structure } from '../lib/resumeValidation.ts'
 
@@ -115,7 +118,7 @@ export interface SaveResumeArg {
 export const api = createApi({
   reducerPath: 'api',
   baseQuery,
-  tagTypes: ['Session', 'Resumes', 'Resume', 'ResumeConfig', 'Applications', 'Application', 'Users', 'Owners', 'CmsFiles', 'CmsFile', 'BlogPosts', 'BlogPost', 'BlogConfig', 'BlogHeaders', 'Engagement', 'Bookmarks'],
+  tagTypes: ['Session', 'Resumes', 'Resume', 'ResumeConfig', 'Applications', 'Application', 'Users', 'Owners', 'CmsFiles', 'CmsFile', 'BlogPosts', 'BlogPost', 'BlogConfig', 'BlogHeaders', 'Engagement', 'Bookmarks', 'Notebooks', 'Notebook', 'NotebookConfig', 'NotebookHeaders', 'Runner'],
   endpoints: (build) => ({
     // Session: null role when logged out (401 is the normal anonymous answer, not a failure).
     getSessionRole: build.query<Role | null, void>({
@@ -129,11 +132,11 @@ export const api = createApi({
     signIn: build.mutation<{ success?: boolean }, { idToken: string }>({
       query: (body) => ({ url: '/api/auth/session', method: 'POST', body }),
       // A new session must never see the previous user's cached data.
-      invalidatesTags: ['Session', 'Resumes', 'Resume', 'ResumeConfig', 'Applications', 'Application', 'BlogPosts', 'BlogPost', 'BlogConfig', 'Engagement', 'Bookmarks'],
+      invalidatesTags: ['Session', 'Resumes', 'Resume', 'ResumeConfig', 'Applications', 'Application', 'BlogPosts', 'BlogPost', 'BlogConfig', 'Engagement', 'Bookmarks', 'Notebooks', 'Notebook', 'NotebookConfig', 'Runner'],
     }),
     signOut: build.mutation<{ success?: boolean }, void>({
       query: () => ({ url: '/api/auth/session', method: 'DELETE' }),
-      invalidatesTags: ['Session', 'Resumes', 'Resume', 'ResumeConfig', 'Applications', 'Application', 'BlogPosts', 'BlogPost', 'BlogConfig', 'Engagement', 'Bookmarks'],
+      invalidatesTags: ['Session', 'Resumes', 'Resume', 'ResumeConfig', 'Applications', 'Application', 'BlogPosts', 'BlogPost', 'BlogConfig', 'Engagement', 'Bookmarks', 'Notebooks', 'Notebook', 'NotebookConfig', 'Runner'],
     }),
 
     // Blog: the author's own posts (the public home headers are the one public read).
@@ -271,6 +274,64 @@ export const api = createApi({
       providesTags: ['BlogHeaders'],
     }),
 
+    // Notebooks: the author's own notebooks (the public headers are the one public read). The run,
+    // interrupt, restart, runner and config routes belong to the local runner (OpenSpec change `notebooks`).
+    getNotebookConfig: build.query<NotebookEditorConfig, void>({
+      query: () => ({ url: '/api/notebooks/config' }),
+      providesTags: ['NotebookConfig'],
+    }),
+    getRunnerStatus: build.query<RunnerStatus, void>({
+      query: () => ({ url: '/api/notebooks/runner' }),
+      providesTags: ['Runner'],
+    }),
+    listNotebooks: build.query<{ notebooks: NotebookSummary[]; canSeeAll: boolean }, { all: boolean }>({
+      query: ({ all }) => ({ url: all ? '/api/notebooks?scope=all' : '/api/notebooks' }),
+      providesTags: ['Notebooks'],
+    }),
+    getNotebook: build.query<StoredNotebook, string>({
+      query: (id) => ({ url: `/api/notebooks/${id}` }),
+      providesTags: (_r, _e, id) => [{ type: 'Notebook', id }],
+      // The workspace holds the working copy; a cached older version must never reopen as the notebook.
+      keepUnusedDataFor: 0,
+    }),
+    saveNotebook: build.mutation<
+      StoredNotebook,
+      { id?: string; title: string; description?: string; notebook: Notebook; version?: number }
+    >({
+      query: ({ id, ...body }) => ({
+        url: id ? `/api/notebooks/${id}` : '/api/notebooks',
+        method: id ? 'PUT' : 'POST',
+        body,
+      }),
+      invalidatesTags: ['Notebooks', 'NotebookHeaders'],
+    }),
+    deleteNotebook: build.mutation<{ success: boolean }, string>({
+      query: (id) => ({ url: `/api/notebooks/${id}`, method: 'DELETE' }),
+      invalidatesTags: ['Notebooks', 'NotebookHeaders'],
+    }),
+    publishNotebook: build.mutation<StoredNotebook, { id: string; description?: string }>({
+      query: ({ id, description }) => ({ url: `/api/notebooks/${id}/publish`, method: 'POST', body: { description } }),
+      invalidatesTags: ['Notebooks', 'NotebookHeaders'],
+    }),
+    unpublishNotebook: build.mutation<StoredNotebook, string>({
+      query: (id) => ({ url: `/api/notebooks/${id}/publish`, method: 'DELETE' }),
+      invalidatesTags: ['Notebooks', 'NotebookHeaders'],
+    }),
+    getNotebookHeaders: build.query<NotebookHeader[], void>({
+      query: () => ({ url: '/api/notebook/headers' }),
+      providesTags: ['NotebookHeaders'],
+    }),
+    // Local runner (quiet on success: no snackbar; errors are reported by the shared listener).
+    runNotebookCell: build.mutation<RunResult, { id: string; cellId: string; code: string }>({
+      query: ({ id, ...body }) => ({ url: `/api/notebooks/${id}/run`, method: 'POST', body }),
+    }),
+    interruptNotebook: build.mutation<{ success: boolean }, string>({
+      query: (id) => ({ url: `/api/notebooks/${id}/interrupt`, method: 'POST' }),
+    }),
+    restartNotebook: build.mutation<{ success: boolean }, string>({
+      query: (id) => ({ url: `/api/notebooks/${id}/restart`, method: 'POST' }),
+    }),
+
     // Resume builder.
     getResumeConfig: build.query<BuilderConfig, void>({
       query: () => ({ url: '/api/resumes/config' }),
@@ -376,6 +437,18 @@ export const {
   useDeleteBlogPostMutation,
   useUploadBlogImageMutation,
   useGetBlogHeadersQuery,
+  useGetNotebookConfigQuery,
+  useGetRunnerStatusQuery,
+  useListNotebooksQuery,
+  useGetNotebookQuery,
+  useSaveNotebookMutation,
+  useDeleteNotebookMutation,
+  usePublishNotebookMutation,
+  useUnpublishNotebookMutation,
+  useGetNotebookHeadersQuery,
+  useRunNotebookCellMutation,
+  useInterruptNotebookMutation,
+  useRestartNotebookMutation,
   useGetPostEngagementQuery,
   useLazyGetOlderCommentsQuery,
   useToggleLikeMutation,
