@@ -4,10 +4,22 @@
 // separate package); keep the two in sync.
 
 /** Lowest to highest. Every role holds the permissions of the roles below it. */
-export const ROLES = ['reader', 'user-base', 'user-advanced', 'admin'] as const
+export const ROLE_HIERARCHY = ['reader', 'user-base', 'user-advanced', 'admin'] as const
+
+/**
+ * Every role. `notebook-creator` sits outside the hierarchy: it is a reader plus `notebook:write`
+ * and inherits nothing from `features:*` or `cms:write` (see docs/ROLES.md).
+ */
+export const ROLES = [...ROLE_HIERARCHY, 'notebook-creator'] as const
 export type Role = (typeof ROLES)[number]
 
-export type Permission = 'site:view' | 'features:basic' | 'features:advanced' | 'cms:write' | 'blog:write'
+export type Permission =
+  | 'site:view'
+  | 'features:basic'
+  | 'features:advanced'
+  | 'cms:write'
+  | 'blog:write'
+  | 'notebook:write'
 
 /**
  * Extra facts `can` needs for permissions that are not part of the role hierarchy. `blog:write` is
@@ -23,12 +35,15 @@ const ROLE_GRANTS: Record<Role, readonly Permission[]> = {
   reader: ['site:view'],
   'user-base': ['features:basic'],
   'user-advanced': ['features:advanced'],
-  admin: ['cms:write'],
+  admin: ['cms:write', 'notebook:write'],
+  'notebook-creator': ['site:view', 'notebook:write'],
 }
 
 export function permissionsOf(role: Role): ReadonlySet<Permission> {
   const granted = new Set<Permission>()
-  for (const candidate of ROLES.slice(0, ROLES.indexOf(role) + 1)) {
+  const chain: readonly Role[] =
+    role === 'notebook-creator' ? [role] : ROLE_HIERARCHY.slice(0, ROLE_HIERARCHY.indexOf(role) + 1)
+  for (const candidate of chain) {
     for (const permission of ROLE_GRANTS[candidate]) granted.add(permission)
   }
   return granted
@@ -65,7 +80,7 @@ export function resolveRole(entry: AllowedEmailEntry | null | undefined): Role |
 }
 
 /** Routes anyone may request without a session: the landing page, the shareable About page and the sign-in endpoints. */
-const PUBLIC_PATHS = ['/', '/about', '/api/auth/session', '/api/blog/headers']
+const PUBLIC_PATHS = ['/', '/about', '/api/auth/session', '/api/blog/headers', '/notebook', '/api/notebook/headers']
 /** Framework assets and the files in public/ (an extension from this list). */
 const PUBLIC_PREFIXES = ['/_next/']
 const PUBLIC_FILE = /\.(?:svg|png|jpe?g|gif|webp|ico|avif|woff2?|ttf|otf|txt|xml|webmanifest|map|css|js)$/i
@@ -81,6 +96,8 @@ const ROUTE_PERMISSIONS: readonly (readonly [prefix: string, permission: Permiss
   ['/api/applications', 'features:basic'],
   ['/blog', 'blog:write'],
   ['/api/blog', 'blog:write'],
+  ['/notebooks', 'notebook:write'],
+  ['/api/notebooks', 'notebook:write'],
 ]
 
 /**
@@ -118,10 +135,18 @@ export function isPublicPostPath(pathname: string): boolean {
   return PUBLIC_POST_PATHS.some((pattern) => pattern.test(pathname))
 }
 
+/** The published-notebook page: one anchored shape, nothing else under /notebook is public except the exact entries above. */
+const PUBLIC_NOTEBOOK_PATHS = [new RegExp(`^/notebook/${POST_ID}$`)]
+
+export function isPublicNotebookPath(pathname: string): boolean {
+  return PUBLIC_NOTEBOOK_PATHS.some((pattern) => pattern.test(pathname))
+}
+
 export function isPublicPath(pathname: string): boolean {
   return (
     PUBLIC_PATHS.includes(pathname) ||
     isPublicPostPath(pathname) ||
+    isPublicNotebookPath(pathname) ||
     PUBLIC_PREFIXES.some((prefix) => pathname.startsWith(prefix)) ||
     PUBLIC_FILE.test(pathname)
   )
@@ -162,6 +187,16 @@ export function isBlogRoute(pathname: string): boolean {
     matchesPrefix(pathname, '/api/bookmarks') ||
     ENGAGEMENT_ROUTES.some((pattern) => pattern.test(pathname))
   )
+}
+
+/**
+ * Whether a path belongs to the notebook authoring feature (`/notebooks`, `/api/notebooks/*`) that
+ * notebook-config.json `enabled` can switch off. Public paths (the list, a published page and the
+ * headers endpoint) are excluded: they do their own config check.
+ */
+export function isNotebookRoute(pathname: string): boolean {
+  if (isPublicPath(pathname)) return false
+  return matchesPrefix(pathname, '/notebooks') || matchesPrefix(pathname, '/api/notebooks')
 }
 
 /** The menu item id a path is tied to, or null when the path is not a switchable feature. */

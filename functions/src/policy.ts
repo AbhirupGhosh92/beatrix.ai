@@ -2,16 +2,26 @@
 // (a separate package that cannot import it); keep the two in sync.
 
 /** Lowest to highest. Every role holds the permissions of the roles below it. */
-export const ROLES = ["reader", "user-base", "user-advanced", "admin"] as const;
+export const ROLE_HIERARCHY = ["reader", "user-base", "user-advanced", "admin"] as const;
+
+/** Every role. `notebook-creator` sits outside the hierarchy: a reader plus `notebook:write`. */
+export const ROLES = [...ROLE_HIERARCHY, "notebook-creator"] as const;
 export type Role = (typeof ROLES)[number];
 
-export type Permission = "site:view" | "features:basic" | "features:advanced" | "cms:write" | "blog:write";
+export type Permission =
+  | "site:view"
+  | "features:basic"
+  | "features:advanced"
+  | "cms:write"
+  | "blog:write"
+  | "notebook:write";
 
 const ROLE_GRANTS: Record<Role, readonly Permission[]> = {
   reader: ["site:view"],
   "user-base": ["features:basic"],
   "user-advanced": ["features:advanced"],
-  admin: ["cms:write"],
+  admin: ["cms:write", "notebook:write"],
+  "notebook-creator": ["site:view", "notebook:write"],
 };
 
 /** Context for permissions that depend on config. */
@@ -24,7 +34,9 @@ export interface PolicyContext {
 export function can(role: Role | null | undefined, permission: Permission, ctx?: PolicyContext): boolean {
   if (!role) return false;
   if (permission === "blog:write") return role === "admin" || (ctx?.blogWriteRoles ?? ["admin"]).includes(role);
-  return ROLES.slice(0, ROLES.indexOf(role) + 1).some((r) => ROLE_GRANTS[r].includes(permission));
+  const chain: readonly Role[] =
+    role === "notebook-creator" ? [role] : ROLE_HIERARCHY.slice(0, ROLE_HIERARCHY.indexOf(role) + 1);
+  return chain.some((r) => ROLE_GRANTS[r].includes(permission));
 }
 
 function isRole(value: unknown): value is Role {
