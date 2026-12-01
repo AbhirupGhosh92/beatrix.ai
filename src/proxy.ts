@@ -3,8 +3,9 @@
 // routes check permissions again next to the data; this is the first line, not the only one.
 import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
-import { can, featureItemId, isBlogRoute, isFeatureEnabled, requiredPermission } from './lib/access.ts'
+import { can, featureItemId, isBlogRoute, isFeatureEnabled, isNotebookRoute, requiredPermission } from './lib/access.ts'
 import { getBlogConfig } from './middleware/blogConfigService.ts'
+import { getNotebookConfig } from './middleware/notebookConfigService.ts'
 import { getProfile } from './middleware/profileService.ts'
 import { SESSION_COOKIE, verifySession } from './middleware/sessionService.ts'
 import type { Session } from './middleware/sessionService.ts'
@@ -56,8 +57,13 @@ export async function proxy(request: NextRequest) {
       : NextResponse.rewrite(new URL('/_not-found', request.url), { status: 404 })
   }
 
-  // TODO(notebooks 7.x architect): enabled gate. Answer 404 for isNotebookRoute(pathname) while
-  // getNotebookConfig().enabled is false (needs src/middleware/notebookConfigService.ts from group 2).
+  // The notebooks feature is switched by notebook-config.json: 404 for every role while it is off.
+  // getNotebookConfig() never throws and falls back to the example (enabled).
+  if (isNotebookRoute(pathname) && !(await getNotebookConfig()).enabled) {
+    return isApi
+      ? NextResponse.json({ error: 'Not found.' }, { status: 404, headers: NO_STORE })
+      : NextResponse.rewrite(new URL('/_not-found', request.url), { status: 404 })
+  }
 
   // A switchable feature exists only while its menu item is enabled; getProfile() never throws and
   // falls back to the example (item off), so an unreadable config keeps the route closed.
