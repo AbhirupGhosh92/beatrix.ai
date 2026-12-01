@@ -482,6 +482,13 @@
         "enabled": true
       },
       {
+        "id": "notebooks",
+        "label": "Notebooks",
+        "href": "/notebooks",
+        "icon": "pen-line",
+        "enabled": true
+      },
+      {
         "id": "bookmarks",
         "label": "Saved posts",
         "href": "/bookmarks",
