@@ -1,0 +1,23 @@
+/* Notebook workspace: status badges and the import drop zone. */
+.notebook-badge {
+  @apply rounded-field border border-base-300 bg-base-100 px-2 py-0.5 text-xs font-semibold;
+}
+
+.notebook-badge[data-status="published"] {
+  border-color: var(--color-success);
+  color: var(--color-success);
+}
+
+.notebook-badge[data-status="legacy"] {
+  border-color: var(--color-warning);
+  color: var(--color-warning);
+}
+
+.notebook-dropzone {
+  @apply rounded-box flex cursor-pointer flex-col items-center gap-2 border-2 border-dashed border-base-300 p-6 text-center;
+}
+
+.notebook-dropzone[data-active="true"],
+.notebook-dropzone:focus-within {
+  border-color: var(--color-primary);
+}
