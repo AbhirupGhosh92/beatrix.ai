@@ -26,6 +26,18 @@ This runs `scripts/jupyterlab/start.mjs`. It:
 
 Then open a notebook from the site: **Notebooks > Open in JupyterLab**.
 
+## 2b. Use your own JupyterLab instead (no launcher)
+
+If you already run JupyterLab (for example on port 9000 of this machine), you do not need `npm run jupyterlab`:
+
+1. Copy the exact URL of your JupyterLab, token included, from its tab or from its terminal output (for example `http://localhost:9000/lab?token=...`).
+2. On a local run of the site, open a notebook, find the **JupyterLab address** box in the JupyterLab panel, paste the URL and press **Connect**. The site checks that JupyterLab answers and accepts the token, then stores the address and clears the box.
+3. Push, status, pull and "Open in JupyterLab" now use that JupyterLab. An entered address takes precedence over the launcher's; if it stops answering the panel says so and does **not** fall back to the launcher. Press **Forget** to remove it, after which the launcher's JupyterLab (if running) applies again.
+
+What is accepted: `http` or `https`, host exactly `localhost`, `127.0.0.1` or `[::1]` (this machine only; any port), no user name or password in the URL, and a `token=` in the URL. The part of the path before `/lab`, `/tree` and similar is kept as the base (so `/jupyter/lab?token=...` works). Anything else is refused with a message that never repeats what you pasted.
+
+Where the token lives: only in this browser's own local storage (key `jupyter-endpoint`) and, for each request, in two request headers to the site's own server on this machine, which uses them for that request and keeps nothing. It is never stored in the cloud, never logged, never returned, never put in a link, and never sent anywhere except to that local JupyterLab. The "Open in JupyterLab" link carries no token: your browser already holds JupyterLab's login cookie from when you opened it yourself; if JupyterLab asks you to log in, paste the token there. Deployed sites (dev and prod) show no address box and refuse the headers.
+
 ## 3. What the site does and does not do
 
 Does (local development only, signed in as a notebook author):
