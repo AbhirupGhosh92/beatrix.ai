@@ -6,11 +6,27 @@ Let holders of `notebook:write` write Python notebooks, run them in a local-only
 ## Requirements
 
 ### Requirement: Notebook authoring
-A user holding `notebook:write` SHALL be able to list, create, open, edit, save and delete their own notebooks at a notebook workspace. A notebook SHALL consist of ordered cells, each either a text cell or a Python code cell, with a title and a draft or published state. Code cells SHALL keep the outputs of their last run (text, tables, images) and reopening a notebook SHALL show the same cells and outputs.
+A user holding `notebook:write` SHALL be able to import a Jupyter notebook file (`.ipynb`, nbformat 4) as a notebook, list their notebooks, open one read-only, edit its title and description, replace its content by importing a newer file, and delete it. The site SHALL NOT provide a cell editor. An imported notebook SHALL keep its text cells, code cells and the outputs saved in the file.
+
+#### Scenario: Import
+- **WHEN** a notebook creator imports a valid `.ipynb` file made in JupyterLab
+- **THEN** it appears in their list and opening it shows the same cells in the same order with their saved outputs
 
 #### Scenario: Create and edit
-- **WHEN** a notebook creator creates a notebook, adds a text cell and a code cell, and saves
-- **THEN** it appears in their list and reopening it shows the same cells in the same order
+- **WHEN** an author imports a file, then changes the notebook's title and description and saves
+- **THEN** the list and the notebook show the new title and description and the cells are unchanged
+
+#### Scenario: Saved outputs
+- **WHEN** an author reopens an imported notebook
+- **THEN** it shows the outputs saved in the file without running anything
+
+#### Scenario: Replace content
+- **WHEN** an author imports a newer version of the file onto an existing notebook
+- **THEN** the notebook shows the new cells and the public page is unchanged until it is published again
+
+#### Scenario: Invalid file
+- **WHEN** an author imports a file that is not a valid notebook or exceeds a limit
+- **THEN** nothing is stored and the message names the problem or the limit
 
 #### Scenario: Delete
 - **WHEN** an author deletes their notebook
@@ -20,46 +36,15 @@ A user holding `notebook:write` SHALL be able to list, create, open, edit, save 
 - **WHEN** a notebook creator who is not admin requests another author's notebook
 - **THEN** the response is not found and no content is returned
 
-#### Scenario: Saved outputs
-- **WHEN** an author runs a code cell that prints text and saves the notebook
-- **THEN** reopening the notebook shows that output under the cell without running it again
-
-### Requirement: Local execution only
-Running code cells SHALL be available only to holders of `notebook:write`, and only when the site is running on the author's own machine in local development. On every deployed environment, the site SHALL refuse every run request and SHALL NOT show run controls. A run SHALL execute Python in a kernel on the machine that runs the site, keep state between cells of the same notebook session, and return the output (text, errors, tables, images) to the cell.
-
-#### Scenario: Run a cell locally
-- **WHEN** a notebook creator runs a code cell with `print(1 + 1)` on a local run of the site
-- **THEN** the cell shows `2` as its output
-
-#### Scenario: State between cells
-- **WHEN** a notebook creator runs a cell that sets `x = 3` and then a later cell that prints `x`
-- **THEN** the later cell shows `3`
-
-#### Scenario: Error in a cell
-- **WHEN** a cell raises an exception
-- **THEN** the cell shows the error message and the notebook stays usable
-
-#### Scenario: Deployed environment
-- **WHEN** a run request reaches the site on dev or prod
-- **THEN** it is refused, nothing executes, and the page shows no run controls
-
-#### Scenario: Other roles
-- **WHEN** a user without `notebook:write` sends a run request, even locally
-- **THEN** it is refused and nothing executes
-
-#### Scenario: Stop a run
-- **WHEN** an author interrupts a running cell
-- **THEN** the cell stops and the notebook stays usable
-
 ### Requirement: Static publishing
-An author SHALL be able to publish a notebook as a public, read-only page that shows its text cells, code cells and the outputs saved at publish time, and to unpublish it. The published page SHALL be served without signing in, SHALL never execute Python, and SHALL be unchanged by later edits until the author publishes again. Drafts SHALL be visible only to their author (and the admin).
+An author SHALL be able to publish an imported notebook as a public, read-only page showing its text cells, code cells and the outputs kept after sanitising, and to unpublish it. The page SHALL be served without signing in, SHALL never execute code, and SHALL be unchanged by later imports or edits until the author publishes again. Drafts SHALL be visible only to their author (and the admin).
 
 #### Scenario: Publish
 - **WHEN** an author publishes a notebook
 - **THEN** a visitor who is not signed in can open its page and sees its cells and outputs
 
 #### Scenario: Later edits
-- **WHEN** an author edits a published notebook without publishing again
+- **WHEN** an author imports a newer file without publishing again
 - **THEN** the public page keeps showing the previously published content
 
 #### Scenario: Unpublish and delete
@@ -78,22 +63,38 @@ Published notebooks SHALL be discoverable the way published posts are (title, au
 - **THEN** each entry shows title, author name, date and description and opens that notebook's page
 
 ### Requirement: Safe output rendering
-Outputs and text cells SHALL be rendered so that nothing the author typed or any code produced can run script, load active content or alter the surrounding page in a reader's or author's browser. Images SHALL be accepted only as raster image data from the run.
+Imported notebooks SHALL be sanitised when stored and rendered so that nothing in them can run script, load active content or alter the page. Text, error, stream and PNG, JPEG, GIF and WebP image outputs SHALL be kept; HTML, SVG, JavaScript, widget and any other output type SHALL be dropped. When an output keeps an allowed format next to a dropped one (such as a table with HTML and plain text), the allowed format is shown; when nothing renderable remains, a visible notice says an output was removed. Text cells SHALL render as Markdown without raw HTML.
+
+#### Scenario: Script in an HTML output
+- **WHEN** an imported notebook has an HTML output containing a script tag or an event handler
+- **THEN** that output is dropped with a notice and nothing in the page can execute
 
 #### Scenario: Script in output
-- **WHEN** a cell outputs HTML containing a script tag or an event handler
+- **WHEN** a notebook output contains a script tag or an event handler
 - **THEN** the page shows no active script and nothing in it executes
 
+#### Scenario: Chart image
+- **WHEN** an imported notebook has a PNG chart output
+- **THEN** the published page shows the image
+
+#### Scenario: Raw HTML in a text cell
+- **WHEN** a Markdown cell contains raw HTML
+- **THEN** it is shown as inert text or dropped, never executed
+
 ### Requirement: Notebook limits
-The number of notebooks, cells per notebook, size of a notebook and size of a single output SHALL be limited, with a message naming the limit when exceeded, and the limits SHALL be configurable by the admin the way other site limits are.
+The number of notebooks per author, the size of an imported file, cells per notebook, the size of one output and the title and description lengths SHALL be limited, with a message naming the limit when exceeded, and the limits SHALL be configurable by the admin the way other site limits are.
+
+#### Scenario: File too large
+- **WHEN** an author imports a file larger than the limit
+- **THEN** it is refused with a message naming the limit and nothing is stored
 
 #### Scenario: Too large an output
-- **WHEN** a cell produces output larger than the limit
-- **THEN** the output is cut with a visible notice and the notebook still saves
+- **WHEN** one output in the file exceeds the output limit
+- **THEN** that output is cut or dropped with a visible notice and the rest imports
 
-### Requirement: Server-ready design
-Where a notebook is stored, how it is published and how a run is requested SHALL NOT depend on the kernel running on the same machine, so that a server-side runner can be added later without changing notebooks, published pages or the editor.
+### Requirement: Standard notebook format
+Notebooks SHALL be stored in the standard notebook format so that any tool, including a future server-side runner, can read them, and storing and publishing SHALL NOT depend on where the notebook was written or run.
 
-#### Scenario: Same notebook, different runner
-- **WHEN** a notebook saved with the local runner is later opened with a different runner
-- **THEN** its cells and outputs are read unchanged
+#### Scenario: Same file elsewhere
+- **WHEN** an imported notebook's stored content is exported
+- **THEN** it is a notebook file that opens in JupyterLab
