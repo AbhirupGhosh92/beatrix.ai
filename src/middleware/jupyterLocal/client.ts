@@ -53,7 +53,6 @@ export interface JupyterDeps {
 const TIMEOUT_MS = 5000
 /** Room for the contents API's envelope (name, path, timestamps, format) around the notebook JSON. */
 const ENVELOPE_SLACK = 4096
-const INCOMPATIBLE = `${JUPYTER_NOT_RUNNING_MESSAGE} (or it is not a compatible version)`
 
 /** The fixed connection file in the home directory of the user running the site; null when absent. */
 export async function readConnectionFileFromHome(): Promise<string | null> {
@@ -68,7 +67,36 @@ export async function readConnectionFileFromHome(): Promise<string | null> {
 }
 
 const notRunning = () => new JupyterError(503, JUPYTER_NOT_RUNNING_MESSAGE)
-const incompatible = () => new JupyterError(503, INCOMPATIBLE)
+
+/** What a contents-API call returned that the site cannot use: a status, or a fixed description of the body. */
+type Found = number | 'not-json' | 'not-an-object' | 'not-a-notebook-entry' | 'no-last-modified'
+const FOUND_TEXT: Record<Exclude<Found, number>, string> = {
+  'not-json': 'a response that is not JSON',
+  'not-an-object': 'a response that is not a JSON object',
+  'not-a-notebook-entry': 'a response that is not a notebook entry',
+  'no-last-modified': 'a notebook entry without a modification time',
+}
+
+/**
+ * A JupyterLab that answered, but not in a way the site can use. The message carries only the HTTP status
+ * (or a fixed description of the body), the method and the path without its query: never the token, the
+ * request body or the response body. For an entered address it names that base and gives no launcher advice.
+ */
+function unexpected(deps: JupyterDeps, method: string, resource: string, found: Found): JupyterError {
+  const what = typeof found === 'number' ? `HTTP ${found}` : FOUND_TEXT[found]
+  const where = `${method} ${resource.split('?')[0]}`
+  const refused =
+    found === 401 || found === 403
+      ? ' It refused the request: check the token in the address and that this JupyterLab accepts requests from this machine.'
+      : ''
+  if (deps.entered) {
+    return new JupyterError(503, `The JupyterLab at ${deps.entered.url} answered ${what} to ${where}, which the site cannot use.${refused}`)
+  }
+  return new JupyterError(
+    503,
+    `JupyterLab answered ${what} to ${where}, which the site cannot use.${refused} If it is not running, start it with \`npm run jupyterlab\`.`,
+  )
+}
 
 /** 403 on a deployed environment; nothing else has happened by then (no file read, no request). */
 export function assertAvailable(deps: Pick<JupyterDeps, 'env'>): void {
@@ -112,14 +140,15 @@ async function call(deps: JupyterDeps, conn: JupyterTarget, resource: string, in
   }
 }
 
-async function readJson(res: Response): Promise<Record<string, unknown>> {
+async function readJson(deps: JupyterDeps, res: Response, method: string, resource: string): Promise<Record<string, unknown>> {
+  let value: unknown
   try {
-    const value: unknown = await res.json()
-    if (typeof value === 'object' && value !== null && !Array.isArray(value)) return value as Record<string, unknown>
+    value = await res.json()
   } catch {
-    // fall through
+    throw unexpected(deps, method, resource, 'not-json')
   }
-  throw incompatible()
+  if (typeof value === 'object' && value !== null && !Array.isArray(value)) return value as Record<string, unknown>
+  throw unexpected(deps, method, resource, 'not-an-object')
 }
 
 /**
@@ -137,9 +166,11 @@ async function probe(deps: JupyterDeps): Promise<{ conn: JupyterTarget; source: 
   }
   if (!conn) return null
   try {
-    const res = await call(deps, conn, '/api/status')
+    let res = await call(deps, conn, '/api/status')
+    // Older servers have no /api/status: the root of the contents API answering is enough to know it runs.
+    if (res.status === 404) res = await call(deps, conn, '/api/contents?content=0')
     if (res.status !== 200) return null
-    await readJson(res)
+    await readJson(deps, res, 'GET', '/api/status')
     return { conn, source: deps.entered ? 'entered' : 'launcher' }
   } catch {
     return null
@@ -178,9 +209,17 @@ export async function checkAddress(
   if (res.status === 401 || res.status === 403) {
     throw new JupyterError(400, `The JupyterLab at ${target.url} did not accept the token.`)
   }
+  if (res.status === 404) {
+    // Older servers have no /api/status: the contents API root answering is enough.
+    try {
+      res = await call({ ...deps, entered: target }, target, '/api/contents?content=0')
+    } catch {
+      throw unreachableEntered(target)
+    }
+  }
   if (res.status !== 200) throw unreachableEntered(target)
   try {
-    await readJson(res)
+    await readJson({ ...deps, entered: target }, res, 'GET', '/api/status')
   } catch {
     throw unreachableEntered(target)
   }
@@ -220,11 +259,13 @@ interface FileMeta {
 }
 
 async function fileMeta(deps: JupyterDeps, conn: JupyterTarget, name: string): Promise<FileMeta> {
-  const res = await call(deps, conn, `/api/contents/${name}?content=0`)
+  const resource = `/api/contents/${name}?content=0`
+  const res = await call(deps, conn, resource)
   if (res.status === 404) return { exists: false, lastModified: null }
-  if (res.status !== 200) throw incompatible()
-  const model = await readJson(res)
-  if (model.type !== 'notebook' || typeof model.last_modified !== 'string') throw incompatible()
+  if (res.status !== 200) throw unexpected(deps, 'GET', resource, res.status)
+  const model = await readJson(deps, res, 'GET', resource)
+  if (model.type !== 'notebook') throw unexpected(deps, 'GET', resource, 'not-a-notebook-entry')
+  if (typeof model.last_modified !== 'string') throw unexpected(deps, 'GET', resource, 'no-last-modified')
   return { exists: true, lastModified: model.last_modified }
 }
 
@@ -245,15 +286,16 @@ export async function pushNotebook(
       'exists: this notebook is already in JupyterLab and may hold changes that are not on the site yet.',
     )
   }
-  const res = await call(deps, conn, `/api/contents/${name}`, {
+  const putResource = `/api/contents/${name}`
+  const res = await call(deps, conn, putResource, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ type: 'notebook', format: 'json', content: exportNotebook(stored.notebook) }),
   })
-  if (res.status !== 200 && res.status !== 201) throw incompatible()
-  const model = await readJson(res)
+  if (res.status !== 200 && res.status !== 201) throw unexpected(deps, 'PUT', putResource, res.status)
+  const model = await readJson(deps, res, 'PUT', putResource)
   const lastModified = typeof model.last_modified === 'string' ? model.last_modified : (await fileMeta(deps, conn, name)).lastModified
-  if (!lastModified) throw incompatible()
+  if (!lastModified) throw unexpected(deps, 'PUT', putResource, 'no-last-modified')
   return { file: name, openUrl: `${conn.url}/lab/tree/${name}`, lastModified }
 }
 
@@ -307,9 +349,10 @@ export async function pullNotebook(
       `The file is over the limit of ${mb} MB (maxImportBytes). In JupyterLab use Kernel > Restart Kernel and Clear Outputs, then save again.`,
     )
   }
-  const res = await call(deps, conn, `/api/contents/${name}?type=notebook&content=1&format=json`)
+  const pullResource = `/api/contents/${name}?type=notebook&content=1&format=json`
+  const res = await call(deps, conn, pullResource)
   if (res.status === 404) throw new JupyterError(404, 'The notebook is not in JupyterLab yet. Open it in JupyterLab first.')
-  if (res.status !== 200) throw incompatible()
+  if (res.status !== 200) throw unexpected(deps, 'GET', pullResource, res.status)
   const declared = Number(res.headers.get('content-length'))
   if (Number.isFinite(declared) && declared > max + ENVELOPE_SLACK) throw tooLarge()
   const text = await res.text()
@@ -318,11 +361,11 @@ export async function pullNotebook(
   try {
     model = JSON.parse(text)
   } catch {
-    throw incompatible()
+    throw unexpected(deps, 'GET', pullResource, 'not-json')
   }
-  if (typeof model !== 'object' || model === null) throw incompatible()
+  if (typeof model !== 'object' || model === null) throw unexpected(deps, 'GET', pullResource, 'not-an-object')
   const { content, last_modified: lastModified } = model as Record<string, unknown>
-  if (typeof lastModified !== 'string') throw incompatible()
+  if (typeof lastModified !== 'string') throw unexpected(deps, 'GET', pullResource, 'no-last-modified')
   // `content` goes to the existing replace path as is: the function's sanitiser decides what is kept.
   const result = await deps.replaceNotebook(id, { notebook: content, version: baseVersion })
   return { notebook: result.notebook, report: result.report, lastModified }

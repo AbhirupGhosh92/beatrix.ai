@@ -590,6 +590,88 @@ try {
         noSecrets(e4.message)
         ok('check route logic: ok, rejected token, unreachable, invalid, other host, own port, redirect; no token in any message')
       }
+
+      // ---- what a real Jupyter Server can answer that the happy-path stub does not -----------------
+      {
+        let mode = 'ok'
+        const seen3 = []
+        const stub3 = http.createServer((req, res) => {
+          seen3.push(`${req.method} ${req.url}`)
+          const send = (status, body, headers = {}) => {
+            res.writeHead(status, { 'Content-Type': 'application/json', ...headers })
+            res.end(typeof body === 'string' ? body : JSON.stringify(body))
+          }
+          const url = new URL(req.url, 'http://x')
+          if (url.pathname === '/api/status') return mode === 'no-status' ? send(404, {}) : send(200, { started: 'now' })
+          if (url.pathname === '/api/contents' && mode === 'no-status') return send(200, { type: 'directory', content: [] })
+          if (/^\/api\/contents\/[^/]+$/.test(url.pathname)) {
+            if (mode === 'forbidden') return send(403, { message: 'secret-body-text' })
+            if (mode === 'error') return send(500, { message: 'secret-body-text' })
+            if (mode === 'html') return send(200, '<html>secret-body-text</html>', { 'Content-Type': 'text/html' })
+            if (mode === 'directory') return send(200, { type: 'directory', last_modified: stamp() })
+            if (mode === 'no-time') return send(200, { type: 'notebook' })
+            if (mode === 'array') return send(200, '[1,2]')
+            if (mode === 'put-forbidden' && req.method === 'PUT') return send(403, {})
+            if (mode === 'missing') return send(404, {})
+            if (req.method === 'PUT') {
+              req.resume()
+              return send(201, { type: 'notebook', last_modified: stamp() })
+            }
+            return send(200, { type: 'notebook', last_modified: stamp(), content: { nbformat: 4, nbformat_minor: 5, metadata: {}, cells: [] } })
+          }
+          return send(404, {})
+        })
+        await new Promise((resolve) => stub3.listen(0, '127.0.0.1', resolve))
+        const base3 = `http://127.0.0.1:${stub3.address().port}`
+        try {
+          putNotebook(ID, { version: 3, notebook: blankNotebook() })
+          const e = withEntered(DEV, {}, base3, TOKEN2)
+          const FILE3 = `weekly-report__${ID}.ipynb`
+          const diag = async (call, status, pattern, absent = []) => {
+            const err = await rejects(call, status, pattern)
+            noSecrets(err.message)
+            assert.ok(!err.message.includes('secret-body-text'), 'a response body appeared in a message')
+            assert.ok(!/npm run jupyterlab/.test(err.message), 'launcher advice for an entered address')
+            for (const text of absent) assert.ok(!err.message.includes(text), text)
+            return err
+          }
+          mode = 'forbidden'
+          await diag(core.syncStatus(e, ID, null), 503, new RegExp(`^The JupyterLab at ${base3.replace(/[.]/g, '\\.')} answered HTTP 403 to GET /api/contents/${FILE3.replace(/[.]/g, '\\.')}, which the site cannot use\\. It refused the request`))
+          await diag(core.pullNotebook(e, ID, 3), 503, /answered HTTP 403 to GET \/api\/contents\//, ['?'])
+          mode = 'error'
+          await diag(core.syncStatus(e, ID, null), 503, /answered HTTP 500 to GET/)
+          mode = 'html'
+          await diag(core.syncStatus(e, ID, null), 503, /a response that is not JSON/)
+          mode = 'array'
+          await diag(core.syncStatus(e, ID, null), 503, /not a JSON object/)
+          mode = 'directory'
+          await diag(core.syncStatus(e, ID, null), 503, /not a notebook entry/)
+          mode = 'no-time'
+          await diag(core.syncStatus(e, ID, null), 503, /without a modification time/)
+          mode = 'put-forbidden'
+          await diag(core.pushNotebook(e, ID, true), 503, /answered HTTP 403 to PUT \/api\/contents\//)
+          // the launcher's JupyterLab keeps its start advice, with the diagnostics
+          mode = 'forbidden'
+          const launcherDeps = depsFor(DEV, { readConnectionFile: async () => goodFile({ url: base3 }) })
+          const le = await rejects(core.syncStatus(launcherDeps, ID, null), 503, /^JupyterLab answered HTTP 403 to GET \/api\/contents\/.*npm run jupyterlab/)
+          noSecrets(le.message)
+          // a missing file on status is "does not exist", not an error; pull says it is not there yet
+          mode = 'missing'
+          assert.deepEqual(await core.syncStatus(e, ID, null), { running: true, exists: false, lastModified: null, changed: false })
+          await rejects(core.pullNotebook(e, ID, 3), 404, /not in JupyterLab yet/)
+          // a server without /api/status is recognised through the contents API root
+          mode = 'no-status'
+          const av = await core.jupyterAvailability(e)
+          assert.equal(av.running, true)
+          assert.equal((await core.checkAddress(depsFor(DEV), `${base3}/lab?token=${TOKEN2}`, HOST)).ok, true)
+          assert.ok(seen3.some((l) => l.startsWith('GET /api/contents?content=0')), 'fallback probe used')
+          // no query string and no token ever in a diagnostic path
+          assert.ok(!seen3.some((l) => l.includes(TOKEN2)), 'the token appeared in a request line')
+          ok('real-server answers: 403/500/HTML/array/directory/no time give diagnostics (status and call, no token, no body, no launcher advice for an entered address); missing file; no /api/status fallback')
+        } finally {
+          stub3.close()
+        }
+      }
     } finally {
       stub2.close()
       redirector.close()
