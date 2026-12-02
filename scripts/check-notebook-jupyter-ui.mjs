@@ -151,6 +151,98 @@ check('panel hints that JupyterLab may ask to log in', panelReady.includes('does
 check('panel states unchanged with the form: Open enabled when ready', panelReady.includes('Open in JupyterLab') && panelReady.includes('Ready.'))
 check('no token or script anywhere in the form markup', ![empty, connected, launcher, enteredDown, busy, panelDown, panelReady].some((html) => html.includes(SECRET) || /<script|javascript:/i.test(html)))
 
+// 4. The file name form (OpenSpec change jupyterlab-file-name, D4 and D5).
+const { JupyterFileNameForm } = await import('../src/components/notebooks/JupyterFileNameForm.tsx')
+const { parseJupyterFileName, FILE_NAME_REASONS } = await import('../src/lib/jupyterFileName.ts')
+const { notebookFileName } = await import('../src/lib/jupyterLocal.ts')
+const { renameNotice, rebaselineRecord, readSyncRecord } = await import('../src/lib/jupyterSyncDecision.ts')
+const ID = '123e4567-e89b-42d3-a456-426614174000'
+const AUTO = notebookFileName('Agent Loop', ID)
+const nameForm = (props) =>
+  renderToStaticMarkup(
+    createElement(JupyterFileNameForm, {
+      automaticName: AUTO,
+      chosenName: null,
+      error: null,
+      warning: null,
+      busy: false,
+      rename: null,
+      pushing: false,
+      canPush: true,
+      onSave: noop,
+      onUseAutomatic: noop,
+      onPush: noop,
+      ...props,
+    }),
+  )
+const nameEmpty = nameForm({})
+check('name form empty: label, automatic name as placeholder, Save name', nameEmpty.includes('File name in JupyterLab') && nameEmpty.includes(`placeholder="${AUTO}"`) && nameEmpty.includes('>Save name<'))
+check('name form empty: no value, no Use automatic name, no notice', !/\svalue="[^"]/.test(nameEmpty) && !nameEmpty.includes('Use automatic name') && !nameEmpty.includes('Push'))
+const nameSet = nameForm({ chosenName: 'agent_loop.ipynb' })
+check('name form set: shows the chosen name and offers Use automatic name', nameSet.includes('value="agent_loop.ipynb"') && nameSet.includes('Use automatic name'))
+for (const reason of Object.values(FILE_NAME_REASONS)) {
+  const html = nameForm({ error: reason })
+  check(`refusal shown: ${reason.slice(0, 40)}`, html.includes('role="alert"') && html.includes('aria-invalid="true"') && html.includes(reason.replace(/'/g, '&#x27;')))
+}
+for (const text of ['a/b', '.hidden', '..', `x__${ID}`, 'é']) {
+  const r = parseJupyterFileName(text)
+  check(`client parse refuses ${text}`, !r.ok && Object.values(FILE_NAME_REASONS).includes(r.reason))
+}
+const accepted1 = parseJupyterFileName('agent_loop')
+const accepted2 = parseJupyterFileName('agent_loop.ipynb')
+check('agent_loop and agent_loop.ipynb both give agent_loop.ipynb', accepted1.ok && accepted2.ok && accepted1.name === 'agent_loop.ipynb' && accepted2.name === 'agent_loop.ipynb')
+const used = 'That file name is already used by the notebook "Other notebook".'
+const nameUsed = nameForm({ error: used })
+check('409 text shown as is', nameUsed.includes('That file name is already used by the notebook &quot;Other notebook&quot;.'))
+const notStored = 'The server did not store the file name. The dev function may need to be redeployed.'
+const nameWarn = nameForm({ warning: notStored })
+check('not-stored warning shown, not as success', nameWarn.includes(notStored) && nameWarn.includes('role="status"') && !nameWarn.includes('role="alert"'))
+check('error wins over warning', !nameForm({ error: used, warning: notStored }).includes('did not store'))
+const nameRename = nameForm({ rename: { from: 'old_name.ipynb', to: 'new_name.ipynb' } })
+check(
+  'rename notice names both files, says nothing moved, and has Push',
+  nameRename.includes('This notebook is now linked to <code>new_name.ipynb</code>') &&
+    nameRename.includes('<code>old_name.ipynb</code> stays in JupyterLab untouched') &&
+    nameRename.includes('It is not in JupyterLab under the new name yet.') &&
+    nameRename.includes('>Push<'),
+)
+check('rename Push disabled when JupyterLab is not running', /disabled=""[^>]*>Push</.test(nameForm({ rename: { from: 'a.ipynb', to: 'b.ipynb' }, canPush: false })))
+check('busy disables the field and Save name', (nameForm({ busy: true }).match(/disabled=""/g) ?? []).length === 2)
+
+// The panel view shows the effective name next to Open.
+const withName = renderToStaticMarkup(createElement(JupyterPanelView, { state: { kind: 'ready' }, opening: false, onOpen: noop, onSyncNow: noop, onUseJupyter: noop, onOverwrite: noop, effectiveName: 'agent_loop.ipynb', fileNameForm: createElement('i', null, 'FORM') }))
+check('panel shows the effective name and the file name form', withName.includes('File: <code>agent_loop.ipynb</code>') && withName.includes('FORM'))
+check('panel without a name shows no File line', !ready.includes('File:'))
+
+// Rename-notice decision.
+const rec = { lastModified: 'm1', version: 3, fileName: 'old.ipynb' }
+check('rename notice: no record, no notice', renameNotice(null, 'new.ipynb') === null)
+check('rename notice: same name, no notice', renameNotice(rec, 'old.ipynb') === null)
+check('rename notice: different name gives a notice', JSON.stringify(renameNotice(rec, 'new.ipynb')) === JSON.stringify({ from: 'old.ipynb', to: 'new.ipynb' }))
+check('rename notice: record without a name, no notice', renameNotice({ lastModified: 'm1', version: 3 }, 'new.ipynb') === null)
+check('rename notice: no effective name, no notice', renameNotice(rec, null) === null)
+
+// Re-baseline after a metadata save.
+const re = rebaselineRecord(rec, 3, 4)
+check('rebaseline: in sync follows the new version and keeps the synced name', re && re.version === 4 && re.fileName === 'old.ipynb' && re.lastModified === 'm1')
+check('rebaseline: not in sync (record older) changes nothing', rebaselineRecord({ ...rec, version: 2 }, 3, 4) === null)
+check('rebaseline: no record changes nothing', rebaselineRecord(null, 3, 4) === null)
+check('rebaseline: same version changes nothing', rebaselineRecord(rec, 3, 3) === null)
+check('rebaseline makes the next poll no conflict', decideSync({ ...base, siteVersion: 4, lastSyncedVersion: re.version }) === 'pull')
+check('without rebaseline the next poll would be a false conflict', decideSync({ ...base, siteVersion: 4, lastSyncedVersion: 3 }) === 'conflict')
+
+// The stored record holds only the name, never a token (read back through a fake storage).
+const store = new Map()
+globalThis.window = { localStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) } }
+store.set('notebook-jupyter-sync:x', JSON.stringify({ lastModified: 'm', version: 1, fileName: 'a.ipynb', token: SECRET }))
+const readBack = readSyncRecord('x')
+check('record read keeps the file name and drops unknown fields', readBack && readBack.fileName === 'a.ipynb' && !JSON.stringify(readBack).includes(SECRET))
+store.set('notebook-jupyter-sync:y', JSON.stringify({ lastModified: 'm', version: 1 }))
+check('old record without a name still reads', readSyncRecord('y')?.fileName === undefined && readSyncRecord('y')?.version === 1)
+delete globalThis.window
+
+check('no token or script in the name form markup', ![nameEmpty, nameSet, nameUsed, nameWarn, nameRename, withName].some((html) => html.includes(SECRET) || /<script|javascript:/i.test(html)))
+
 // The panel stays absent where the hand-off is unavailable: the wrapper returns null unless the status says
 // available (read from the source so a change to that guard fails here).
 const { readFileSync } = await import('node:fs')

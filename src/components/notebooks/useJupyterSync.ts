@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useJupyterEndpoint } from '../../lib/jupyterEndpointStore.ts'
 import type { SyncRecord } from '../../lib/jupyterSyncDecision.ts'
-import { decideSync, readSyncRecord, writeSyncRecord } from '../../lib/jupyterSyncDecision.ts'
+import { decideSync, readSyncRecord, rebaselineRecord, renameNotice, writeSyncRecord } from '../../lib/jupyterSyncDecision.ts'
 import type { ApiError } from '../../store/api.ts'
 import { useGetJupyterSyncStatusQuery, usePullFromJupyterMutation, usePushToJupyterMutation } from '../../store/api.ts'
 
@@ -22,7 +22,7 @@ const POLL_MS = 3000
  * poll every 3 s and a check on window focus; pulls automatically only when the site has not moved since
  * the last sync. The record of the last sync is a per-browser convenience in localStorage.
  */
-export function useJupyterSync(id: string, siteVersion: number, refreshVersion: () => Promise<number>) {
+export function useJupyterSync(id: string, siteVersion: number, refreshVersion: () => Promise<number>, effectiveName: string | null = null) {
   const [record, setRecord] = useState<SyncRecord | null>(() => (typeof window === 'undefined' ? null : readSyncRecord(id)))
   const [busy, setBusy] = useState(false)
   const [rejectedRaw, setRejected] = useState<{ message: string; modified: string | null } | null>(null)
@@ -47,12 +47,14 @@ export function useJupyterSync(id: string, siteVersion: number, refreshVersion: 
     })
   }, [endpoint, refetch])
 
+  // A record written by a sync or a push carries the file name that sync used.
   const remember = useCallback(
     (next: SyncRecord) => {
-      setRecord(next)
-      writeSyncRecord(id, next)
+      const withName = effectiveName ? { ...next, fileName: effectiveName } : next
+      setRecord(withName)
+      writeSyncRecord(id, withName)
     },
-    [id],
+    [id, effectiveName],
   )
 
   useEffect(() => {
@@ -147,5 +149,41 @@ export function useJupyterSync(id: string, siteVersion: number, refreshVersion: 
   /** Record a push done by the Open button. */
   const recordPush = (modified: string) => remember({ lastModified: modified, version: siteVersion })
 
-  return { state, syncNow, takeJupyterVersion, overwriteJupyter, recordPush }
+  /** A metadata save moved the site version: keep an in-sync record in sync (no false conflict). */
+  const rebaseline = (sentVersion: number, newVersion: number) => {
+    const next = rebaselineRecord(record, sentVersion, newVersion)
+    if (!next) return
+    setRecord(next)
+    writeSyncRecord(id, next)
+  }
+
+  const rename = renameNotice(record, effectiveName)
+  const [pushing, setPushing] = useState(false)
+  /** Push the notebook under its new file name (the old file is left alone); asks before replacing an existing file. */
+  const pushRenamed = async () => {
+    if (busyRef.current) return
+    busyRef.current = true
+    setPushing(true)
+    try {
+      let result
+      try {
+        result = await push({ id }).unwrap()
+      } catch (err) {
+        const error = err as ApiError | undefined
+        if (error?.status !== 409 || !/exists/i.test(error.message)) throw err
+        if (!window.confirm('A file with this name already exists in JupyterLab and may hold changes that are not on the site. OK replaces it with the site version; Cancel keeps it.')) return
+        result = await push({ id, force: true }).unwrap()
+      }
+      setConflict(false)
+      setRejected(null)
+      remember({ lastModified: result.lastModified, version: siteVersion })
+    } catch {
+      // Reported by the error snackbar.
+    } finally {
+      busyRef.current = false
+      setPushing(false)
+    }
+  }
+
+  return { state, syncNow, takeJupyterVersion, overwriteJupyter, recordPush, rebaseline, rename, pushRenamed, pushing }
 }
