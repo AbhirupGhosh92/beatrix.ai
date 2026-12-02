@@ -51,7 +51,7 @@ function NotebookBody({ data, config, version, onVersion, onReplace, onReload, o
     setConflict(false)
     try {
       const saved = await saveNotebook({ id: data.id, title: title.trim(), description: description.trim(), version }).unwrap()
-      onVersion(saved.version)
+      onVersion(saved.notebook.version)
     } catch (err) {
       if ((err as ApiError | undefined)?.status === 409) setConflict(true)
     }
