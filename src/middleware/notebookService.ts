@@ -6,26 +6,19 @@ import 'server-only'
 import { NextRequest, NextResponse } from 'next/server'
 import type { NotebookConfig, NotebookHeader } from '../data/notebookConfig.ts'
 import { can, type Role } from '../lib/access.ts'
+import { exportNotebook } from '../lib/nbformat.ts'
 import {
   unwrapNotebook,
+  unwrapNotebookImport,
   unwrapNotebookHeaders,
   unwrapNotebookList,
   unwrapPublicNotebook,
 } from '../lib/notebookResponses.ts'
-import type { PublicNotebook, StoredNotebook } from '../lib/notebookResponses.ts'
+import type { NotebookImportResult, PublicNotebook, StoredNotebook } from '../lib/notebookResponses.ts'
 import { CloudFunctionError, callCloudFunction } from './cloudFunctions.ts'
 import { getNotebookConfig } from './notebookConfigService.ts'
 import { NO_STORE, sessionCookie, unauthorized } from './routeHelpers.ts'
 import { verifySession } from './sessionService.ts'
-
-/** The fields the client may send on save; anything else (owner, author, status) is never forwarded. */
-export interface NotebookSaveInput {
-  id?: unknown
-  title: unknown
-  description?: unknown
-  notebook: unknown
-  version?: unknown
-}
 
 function limits(config: NotebookConfig) {
   const { enabled, ...rest } = config
@@ -73,10 +66,98 @@ export async function getNotebook(cookie: string, id: string): Promise<StoredNot
   return unwrapNotebook(await call<unknown>('nbGet', cookie, { id }))
 }
 
-export async function saveNotebook(cookie: string, input: NotebookSaveInput): Promise<StoredNotebook> {
-  const { id, title, description, notebook, version } = input
-  if (id !== undefined && (typeof id !== 'string' || !PUBLIC_ID.test(id))) throw notFound()
-  return unwrapNotebook(await call<unknown>('nbSave', cookie, { id, title, description, notebook, version }))
+/** What Next.js buffers of a request body that passes through `src/proxy.ts` (proxyClientMaxBodySize). */
+export const PROXY_BODY_CAP = 10 * 1024 * 1024
+/** Room for the JSON envelope ({ title, version, notebook }) around a file of exactly maxImportBytes. */
+const ENVELOPE_SLACK = 4096
+
+export function fileTooLarge(maxBytes: number) {
+  const mb = (maxBytes / 1_000_000).toFixed(maxBytes % 1_000_000 === 0 ? 0 : 1)
+  return new CloudFunctionError(
+    413,
+    `The file is over the limit of ${mb} MB. In JupyterLab use Kernel > Restart Kernel and Clear Outputs, or save a lighter file, then import it again.`,
+  )
+}
+
+/**
+ * Reads a JSON request body under the import limit (design D6). The declared Content-Length is checked
+ * before the body is read; a body that fails to parse while its length is at or over the proxy's buffer
+ * was truncated, so it is reported as too large and not as a JSON error.
+ */
+export async function readImportBody(request: NextRequest): Promise<Record<string, unknown>> {
+  const max = (await getNotebookConfig()).maxImportBytes
+  const declared = Number(request.headers.get('content-length'))
+  if (Number.isFinite(declared) && declared > max + ENVELOPE_SLACK) throw fileTooLarge(max)
+  const text = await request.text()
+  const length = Buffer.byteLength(text)
+  if (length > max + ENVELOPE_SLACK) throw fileTooLarge(max)
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    if (length >= PROXY_BODY_CAP || (Number.isFinite(declared) && declared >= PROXY_BODY_CAP)) throw fileTooLarge(max)
+    throw new CloudFunctionError(400, 'The file is not valid JSON.')
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    throw new CloudFunctionError(400, 'The file is not a Jupyter notebook.')
+  }
+  return parsed as Record<string, unknown>
+}
+
+/** Import a new notebook; only title and notebook are forwarded (never an id, owner or status). */
+export async function importNotebook(
+  cookie: string,
+  input: { title?: unknown; notebook: unknown },
+): Promise<NotebookImportResult> {
+  return unwrapNotebookImport(await call<unknown>('nbImport', cookie, { title: input.title, notebook: input.notebook }))
+}
+
+/** Replace the content of the caller's own notebook; the function keeps title and description. */
+export async function replaceNotebook(
+  cookie: string,
+  id: string,
+  input: { notebook: unknown; version: unknown },
+): Promise<NotebookImportResult> {
+  if (!PUBLIC_ID.test(id)) throw notFound()
+  return unwrapNotebookImport(
+    await call<unknown>('nbImport', cookie, { id, notebook: input.notebook, version: input.version }),
+  )
+}
+
+export async function renameNotebook(
+  cookie: string,
+  id: string,
+  input: { title: unknown; description: unknown; version: unknown },
+): Promise<StoredNotebook> {
+  if (!PUBLIC_ID.test(id)) throw notFound()
+  return unwrapNotebook(
+    await call<unknown>('nbRename', cookie, {
+      id,
+      title: input.title,
+      description: input.description,
+      version: input.version,
+    }),
+  )
+}
+
+/** The `.ipynb` file of the stored draft, with a file name slugified from the title. */
+export async function exportNotebookFile(cookie: string, id: string): Promise<{ filename: string; body: string }> {
+  const stored = await getNotebook(cookie, id)
+  if (stored.legacy) {
+    throw new CloudFunctionError(
+      409,
+      'This notebook was created with the earlier editor and cannot be exported. Import a .ipynb file first.',
+    )
+  }
+  if (!stored.notebook) throw new CloudFunctionError(409, 'The notebook could not be read. Import the file again.')
+  const slug = stored.title
+    .normalize('NFKD')
+    .replace(/[^\x00-\x7f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 80)
+  return { filename: `${slug || 'notebook'}.ipynb`, body: JSON.stringify(exportNotebook(stored.notebook), null, 1) + '\n' }
 }
 
 export async function deleteNotebook(cookie: string, id: string) {

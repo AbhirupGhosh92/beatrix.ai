@@ -24,6 +24,8 @@ export async function GET(request: NextRequest) {
       maxOutputTextBytes: config.maxOutputTextBytes,
       maxImageBytes: config.maxImageBytes,
       maxImagesPerCell: config.maxImagesPerCell,
+      maxImportBytes: config.maxImportBytes,
+      maxOutputsPerCell: config.maxOutputsPerCell,
       maxTableRows: config.maxTableRows,
       maxTableColumns: config.maxTableColumns,
       maxTitleLength: config.maxTitleLength,
