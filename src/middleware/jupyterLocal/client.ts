@@ -4,7 +4,8 @@
 // existing notebook service. It deliberately has no `server-only` import and takes every outside
 // dependency as an argument, so a contract script can drive it against a stub server.
 //
-// The Jupyter token is read from the launcher's connection file, sent only to the loopback server in
+// The Jupyter token comes from the launcher's connection file or from the address the owner entered (two
+// request headers, re-validated here; nothing is kept between requests), sent only to the loopback server in
 // an Authorization header and never placed in a returned value or an error message.
 import { promises as fs } from 'node:fs'
 import os from 'node:os'
@@ -21,7 +22,8 @@ import {
   notebookFileName,
   parseConnectionFile,
 } from '../../lib/jupyterLocal.ts'
-import type { JupyterConnection } from '../../lib/jupyterLocal.ts'
+import type { JupyterSource, JupyterTarget } from '../../lib/jupyterLocal.ts'
+import { ADDRESS_REASONS, endpointFromParts, parseJupyterAddress, pointsAtOwnSite } from '../../lib/jupyterAddress.ts'
 
 export class JupyterError extends Error {
   readonly status: number
@@ -36,6 +38,10 @@ export interface JupyterDeps {
   env: Record<string, string | undefined>
   /** The connection file's text, or null when it does not exist. Called only on a local run. */
   readConnectionFile: () => Promise<string | null>
+  /** The owner-entered JupyterLab (set by `applyEnteredEndpoint`); when present it is the only one used. */
+  entered?: JupyterTarget | null
+  /** Parser for the entered headers; defaults to `endpointFromParts` (injectable so a script can count calls). */
+  parseEndpoint?: typeof endpointFromParts
   fetch: typeof fetch
   /** The caller's own notebook (the service answers 404 for another author's id). */
   getNotebook: (id: string) => Promise<StoredNotebook>
@@ -69,7 +75,29 @@ export function assertAvailable(deps: Pick<JupyterDeps, 'env'>): void {
   if (!localHandoffAvailable(deps.env)) throw new JupyterError(403, HANDOFF_UNAVAILABLE_MESSAGE)
 }
 
-async function call(deps: JupyterDeps, conn: JupyterConnection, resource: string, init: RequestInit = {}): Promise<Response> {
+const unreachableEntered = (conn: JupyterTarget) => new JupyterError(503, `Cannot reach the JupyterLab at ${conn.url}`)
+
+/**
+ * Resolves the owner-entered address from the two request headers, after the availability check (so a
+ * deployed environment answers 403 before anything is parsed). No header: the deps are returned as they
+ * are and the launcher's file applies. One header or an invalid pair: 400 with a fixed reason, never the
+ * value. A base on the site's own port is refused.
+ */
+export function applyEnteredEndpoint(
+  deps: JupyterDeps,
+  input: { base: string | null; token: string | null; host: string | null },
+): JupyterDeps {
+  assertAvailable(deps)
+  if (input.base === null && input.token === null) return deps
+  const invalid = (reason: string) => new JupyterError(400, `The JupyterLab address is not valid. ${reason}`)
+  if (input.base === null || input.token === null) throw invalid(ADDRESS_REASONS.empty)
+  const parsed = (deps.parseEndpoint ?? endpointFromParts)(input.base, input.token)
+  if (!parsed.ok) throw invalid(parsed.reason)
+  if (pointsAtOwnSite(parsed.base, input.host)) throw invalid(ADDRESS_REASONS.own)
+  return { ...deps, entered: { url: parsed.base, token: parsed.token } }
+}
+
+async function call(deps: JupyterDeps, conn: JupyterTarget, resource: string, init: RequestInit = {}): Promise<Response> {
   try {
     return await deps.fetch(`${conn.url}${resource}`, {
       ...init,
@@ -79,7 +107,8 @@ async function call(deps: JupyterDeps, conn: JupyterConnection, resource: string
       signal: AbortSignal.timeout(TIMEOUT_MS),
     })
   } catch {
-    throw notRunning()
+    // Never the fetch error itself: its text can carry the URL.
+    throw deps.entered ? unreachableEntered(deps.entered) : notRunning()
   }
 }
 
@@ -93,36 +122,81 @@ async function readJson(res: Response): Promise<Record<string, unknown>> {
   throw incompatible()
 }
 
-/** The parsed connection file when JupyterLab answers `/api/status` with the token, else null. */
-async function probe(deps: JupyterDeps): Promise<JupyterConnection | null> {
-  const text = await deps.readConnectionFile()
-  if (text === null) return null
-  const conn = parseConnectionFile(text)
+/**
+ * The JupyterLab to use when it answers `/api/status` with the token, else null: the entered address when
+ * there is one (never the launcher's file then), otherwise the parsed connection file.
+ */
+async function probe(deps: JupyterDeps): Promise<{ conn: JupyterTarget; source: JupyterSource } | null> {
+  let conn: JupyterTarget | null
+  if (deps.entered) {
+    conn = deps.entered
+  } else {
+    const text = await deps.readConnectionFile()
+    if (text === null) return null
+    conn = parseConnectionFile(text)
+  }
   if (!conn) return null
   try {
     const res = await call(deps, conn, '/api/status')
     if (res.status !== 200) return null
     await readJson(res)
-    return conn
+    return { conn, source: deps.entered ? 'entered' : 'launcher' }
   } catch {
     return null
   }
 }
 
-async function connect(deps: JupyterDeps): Promise<JupyterConnection> {
+async function connect(deps: JupyterDeps): Promise<JupyterTarget> {
   assertAvailable(deps)
-  const conn = await probe(deps)
-  if (!conn) throw notRunning()
-  return conn
+  const found = await probe(deps)
+  if (!found) throw deps.entered ? unreachableEntered(deps.entered) : notRunning()
+  return found.conn
+}
+
+/**
+ * `POST /api/notebooks/jupyter/check`: parses the pasted address, asks that JupyterLab for `/api/status`
+ * with the token and answers `{ ok: true, base }`. Stores nothing; every message is fixed text or the base.
+ */
+export async function checkAddress(
+  deps: JupyterDeps,
+  address: unknown,
+  host: string | null,
+): Promise<{ ok: true; base: string }> {
+  assertAvailable(deps)
+  const parsed = parseJupyterAddress(address)
+  if (!parsed.ok) throw new JupyterError(400, `The JupyterLab address is not valid. ${parsed.reason}`)
+  if (pointsAtOwnSite(parsed.base, host)) {
+    throw new JupyterError(400, `The JupyterLab address is not valid. ${ADDRESS_REASONS.own}`)
+  }
+  const target = { url: parsed.base, token: parsed.token }
+  let res: Response
+  try {
+    res = await call({ ...deps, entered: target }, target, '/api/status')
+  } catch {
+    throw unreachableEntered(target)
+  }
+  if (res.status === 401 || res.status === 403) {
+    throw new JupyterError(400, `The JupyterLab at ${target.url} did not accept the token.`)
+  }
+  if (res.status !== 200) throw unreachableEntered(target)
+  try {
+    await readJson(res)
+  } catch {
+    throw unreachableEntered(target)
+  }
+  return { ok: true, base: target.url }
 }
 
 /** `GET /api/notebooks/jupyter`: whether the hand-off is offered and whether JupyterLab answers. */
 export async function jupyterAvailability(
   deps: JupyterDeps,
-): Promise<{ available: boolean; running: boolean; url?: string }> {
+): Promise<{ available: boolean; running: boolean; source?: JupyterSource | null; url?: string }> {
   if (!localHandoffAvailable(deps.env)) return { available: false, running: false }
-  const conn = await probe(deps)
-  return conn ? { available: true, running: true, url: conn.url } : { available: true, running: false }
+  const found = await probe(deps)
+  if (found) return { available: true, running: true, source: found.source, url: found.conn.url }
+  // An entered address that does not answer is still the one in use (no fallback to the launcher).
+  if (deps.entered) return { available: true, running: false, source: 'entered', url: deps.entered.url }
+  return { available: true, running: false, source: null }
 }
 
 /** The caller's own readable notebook, or the error to answer (404 other author, 409 legacy/unreadable). */
@@ -145,7 +219,7 @@ interface FileMeta {
   lastModified: string | null
 }
 
-async function fileMeta(deps: JupyterDeps, conn: JupyterConnection, name: string): Promise<FileMeta> {
+async function fileMeta(deps: JupyterDeps, conn: JupyterTarget, name: string): Promise<FileMeta> {
   const res = await call(deps, conn, `/api/contents/${name}?content=0`)
   if (res.status === 404) return { exists: false, lastModified: null }
   if (res.status !== 200) throw incompatible()
