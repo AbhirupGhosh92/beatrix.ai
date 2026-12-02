@@ -5,7 +5,7 @@ import { useState } from 'react'
 import type { NotebookEditorConfig } from '../../data/notebookConfig.ts'
 import type { NotebookStatus, StoredNotebook } from '../../lib/notebookResponses.ts'
 import type { ApiError } from '../../store/api.ts'
-import { notebookExportUrl, useDeleteNotebookMutation, useGetNotebookQuery, useRenameNotebookMutation } from '../../store/api.ts'
+import { notebookExportUrl, useDeleteNotebookMutation, useGetNotebookQuery, useSaveNotebookMutation } from '../../store/api.ts'
 import CharCounter from '../blog/CharCounter.tsx'
 import { ErrorState, SkeletonPage } from '../ui/Skeleton.tsx'
 import ImportPanel from './ImportPanel.tsx'
@@ -32,7 +32,7 @@ interface BodyProps {
 
 // Everything but the replace panel; keyed by the stored version so a reload resets the form.
 function NotebookBody({ data, config, version, onVersion, onReplace, onReload, onClose }: BodyProps) {
-  const [renameNotebook, { isLoading: renaming }] = useRenameNotebookMutation()
+  const [saveNotebook, { isLoading: renaming }] = useSaveNotebookMutation()
   const [deleteNotebook, { isLoading: deleting }] = useDeleteNotebookMutation()
   const [title, setTitle] = useState(data.title)
   const [description, setDescription] = useState(data.description)
@@ -50,7 +50,7 @@ function NotebookBody({ data, config, version, onVersion, onReplace, onReload, o
   const rename = async () => {
     setConflict(false)
     try {
-      const saved = await renameNotebook({ id: data.id, title: title.trim(), description: description.trim(), version }).unwrap()
+      const saved = await saveNotebook({ id: data.id, title: title.trim(), description: description.trim(), version }).unwrap()
       onVersion(saved.version)
     } catch (err) {
       if ((err as ApiError | undefined)?.status === 409) setConflict(true)
