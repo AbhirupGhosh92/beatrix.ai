@@ -94,7 +94,7 @@ const SUCCESS: Record<string, (arg: Arg, result: Result) => string | null> = {
 }
 
 /** Queries whose failure is part of normal operation: no snackbar. */
-const QUIET_QUERIES = new Set(['getSessionRole'])
+const QUIET_QUERIES = new Set(['getSessionRole', 'getJupyterStatus', 'getJupyterSyncStatus'])
 
 export const notificationListener = createListenerMiddleware()
 
