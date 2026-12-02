@@ -14,13 +14,13 @@ export async function GET(request: NextRequest, { params }: Context) {
   }
 }
 
-/** Save: `{ version, title?, description?, cells? }`; without `cells` only the metadata changes. */
+/** Save: `{ version, title?, description?, fileName?, cells? }`; without `cells` only the metadata changes. */
 export async function PUT(request: NextRequest, { params }: Context) {
   try {
     const guard = await notebookGuard(request)
     if (guard instanceof NextResponse) return guard
-    const { version, title, description, cells } = await readSaveBody(request)
-    return NextResponse.json(await saveNotebook(guard.cookie, (await params).id, { version, title, description, cells }), {
+    const { version, title, description, cells, fileName } = await readSaveBody(request)
+    return NextResponse.json(await saveNotebook(guard.cookie, (await params).id, { version, title, description, cells, fileName: fileName as string | null | undefined }), {
       headers: NO_STORE,
     })
   } catch (err) {

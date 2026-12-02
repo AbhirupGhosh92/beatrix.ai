@@ -22,6 +22,8 @@ export interface NotebookSummary {
   publishedAt: string | null
   /** True for a notebook created by the first version's editor (no nbformat content); see design D8a. */
   legacy?: boolean
+  /** The chosen file name in a local JupyterLab (author's view only); absent = the automatic name. */
+  fileName?: string
   /** Only in the admin's all-authors view. */
   authorEmail?: string
 }
@@ -48,6 +50,8 @@ export interface NotebookSavePayload {
   version: number
   title?: string
   description?: string
+  /** Absent = unchanged, null or '' = automatic name, text = the chosen name (validated by the function). */
+  fileName?: string | null
 }
 
 /** What the public page reads: header fields plus the published snapshot. */
@@ -80,6 +84,7 @@ function summaryOf(raw: Wrapped): NotebookSummary {
     publishedAt: (raw.publishedAt as string | null) ?? null,
   }
   if (raw.legacy === true) out.legacy = true
+  if (typeof raw.fileName === 'string' && raw.fileName !== '') out.fileName = raw.fileName
   if (typeof raw.authorEmail === 'string') out.authorEmail = raw.authorEmail
   return out
 }

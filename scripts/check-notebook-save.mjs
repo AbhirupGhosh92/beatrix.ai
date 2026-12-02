@@ -34,10 +34,12 @@ function query(filters = []) {
   const run = () =>
     [...docs.entries()]
       .filter(([k]) => k.startsWith('notebooks/'))
-      .filter(([, d]) => filters.every(([f, op, v]) => op === '==' && d[f] === v))
+      .filter(([, d]) => filters.every(([f, op, v]) => (op === '==' ? d[f] === v : op === '>' && String(d[f] ?? '') > v)))
       .map(([k, d]) => snapOf(k.split('/')[1], d))
   const q = {
     where: (f, op, v) => query([...filters, [f, op, v]]),
+    orderBy: () => q,
+    limit: () => q,
     get: async () => ({ docs: run() }),
     count: () => ({ get: async () => ({ data: () => ({ count: run().length }) }) }),
   }
@@ -46,6 +48,7 @@ function query(filters = []) {
 const fakeDb = {
   doc: docRef,
   collection: () => query(),
+  // tx.get takes a document reference or a query, like Firestore's transaction.
   runTransaction: async (fn) => fn({ get: (r) => r.get(), set: (r, d) => void r.set(d) }),
 }
 const io = {
@@ -220,6 +223,120 @@ await test('legacy and corrupt drafts: a metadata-only save works and the object
     assert.equal(objects.get(draftOf(id)), objectBefore)
   }
   assert.equal(docs.get(`notebooks/${LEGACY}`).storedFormat, undefined, 'legacy stays legacy')
+})
+
+// ---- JupyterLab file name ------------------------------------------------------------------------
+const docOf = (id) => docs.get(`notebooks/${id}`)
+let fa, fb, fbob
+await test('setup: three notebooks for the file name cases', async () => {
+  fa = (await call('nbImport', { notebook: raw, title: 'First notebook' })).notebook
+  fb = (await call('nbImport', { notebook: raw, title: 'Second notebook' })).notebook
+  fbob = (await call('nbImport', { notebook: raw, title: 'Bob notebook' }, B)).notebook
+  assert.equal(fa.fileName, undefined)
+  assert.equal(docOf(fa.id).fileName, undefined)
+})
+
+await test('set: validated, normalised, returned to the author; the draft object is untouched', async () => {
+  const objectBefore = objects.get(draftOf(fa.id))
+  const r = await call('nbSave', { id: fa.id, version: fa.version, fileName: '  Agent Loop  ' })
+  assert.equal(r.notebook.fileName, 'Agent Loop.ipynb')
+  assert.equal(r.notebook.version, fa.version + 1)
+  assert.equal(docOf(fa.id).fileName, 'Agent Loop.ipynb')
+  assert.equal(objects.get(draftOf(fa.id)), objectBefore)
+  assert.equal(r.notebook.title, 'First notebook')
+  fa = r.notebook
+  assert.equal((await call('nbGet', { id: fa.id })).notebook.fileName, 'Agent Loop.ipynb')
+  const list = (await call('nbList', {})).notebooks
+  assert.equal(list.find((n) => n.id === fa.id).fileName, 'Agent Loop.ipynb')
+  assert.equal(list.find((n) => n.id === fb.id).fileName, undefined)
+  assert.equal((await call('nbGet', { id: fa.id }, ADMIN)).notebook.fileName, 'Agent Loop.ipynb')
+})
+
+await test('absent leaves the name unchanged; title and description saves keep it', async () => {
+  const r = await call('nbSave', { id: fa.id, version: fa.version, title: 'Renamed title' })
+  assert.equal(r.notebook.fileName, 'Agent Loop.ipynb')
+  assert.equal(docOf(fa.id).fileName, 'Agent Loop.ipynb')
+  fa = r.notebook
+})
+
+await test('normalisation: a missing or upper-case suffix', async () => {
+  let r = await call('nbSave', { id: fb.id, version: fb.version, fileName: 'second.IPYNB' })
+  assert.equal(r.notebook.fileName, 'second.ipynb')
+  r = await call('nbSave', { id: fb.id, version: r.notebook.version, fileName: 'second' })
+  assert.equal(r.notebook.fileName, 'second.ipynb')
+  fb = r.notebook
+})
+
+await test('uniqueness is case-insensitive and names the other notebook; own name re-save is allowed', async () => {
+  const e = await rejects(
+    call('nbSave', { id: fb.id, version: fb.version, fileName: 'AGENT loop.IPYNB' }),
+    409,
+    /already used by the notebook "Renamed title"/,
+  )
+  assert.ok(!/agent loop/i.test(e.message.replace(/"Renamed title"/, '')))
+  assert.equal(docOf(fb.id).version, fb.version, 'a refused save writes nothing')
+  assert.equal(docOf(fb.id).fileName, 'second.ipynb')
+  const r = await call('nbSave', { id: fa.id, version: fa.version, fileName: 'agent loop' })
+  assert.equal(r.notebook.fileName, 'agent loop.ipynb')
+  fa = r.notebook
+})
+
+await test('another author may use the same name', async () => {
+  const r = await call('nbSave', { id: fbob.id, version: fbob.version, fileName: 'agent loop' }, B)
+  assert.equal(r.notebook.fileName, 'agent loop.ipynb')
+  fbob = r.notebook
+})
+
+await test('invalid and reserved names are a 400 with a fixed reason; nothing is written', async () => {
+  const before = structuredClone(docOf(fa.id))
+  for (const bad of ['a/b', '..', '.hidden', '-x', 'café', 7, `x__${fa.id}`, 'x'.repeat(120)]) {
+    const e = await rejects(call('nbSave', { id: fa.id, version: fa.version, fileName: bad }), 400)
+    if (typeof bad === 'string') assert.ok(!e.message.includes(bad))
+  }
+  assert.deepEqual(docOf(fa.id), before)
+})
+
+await test('clear: null or an empty string go back to the automatic name', async () => {
+  let r = await call('nbSave', { id: fa.id, version: fa.version, fileName: null })
+  assert.equal(r.notebook.fileName, undefined)
+  assert.equal('fileName' in docOf(fa.id), false)
+  r = await call('nbSave', { id: fa.id, version: r.notebook.version, fileName: 'again' })
+  r = await call('nbSave', { id: fa.id, version: r.notebook.version, fileName: '  ' })
+  assert.equal(r.notebook.fileName, undefined)
+  assert.equal('fileName' in docOf(fa.id), false)
+  fa = r.notebook
+  // the freed name can be taken by another notebook
+  assert.equal((await call('nbSave', { id: fb.id, version: fb.version, fileName: 'agent loop' })).notebook.fileName, 'agent loop.ipynb')
+})
+
+await test('version 409, ownership and legacy or unreadable notebooks', async () => {
+  await rejects(call('nbSave', { id: fa.id, version: fa.version - 1, fileName: 'late' }), 409, /changed elsewhere/)
+  await rejects(call('nbSave', { id: fa.id, version: fa.version, fileName: 'x' }, B), 404)
+  await rejects(call('nbSave', { id: fa.id, version: fa.version, fileName: 'x' }, ADMIN), 404)
+  const legacyBefore = structuredClone(docs.get(`notebooks/${LEGACY}`))
+  await rejects(call('nbSave', { id: LEGACY, version: legacyBefore.version, fileName: 'x' }), 409, /Import a \.ipynb file first\./)
+  await rejects(call('nbSave', { id: CORRUPT, version: docs.get(`notebooks/${CORRUPT}`).version, fileName: 'x' }), 409, /Import a \.ipynb file first\./)
+  assert.deepEqual(docs.get(`notebooks/${LEGACY}`), legacyBefore)
+  // clearing needs no readable notebook
+  assert.equal((await call('nbSave', { id: LEGACY, version: legacyBefore.version, fileName: null })).notebook.fileName, undefined)
+})
+
+await test('old documents without a file name are unaffected', async () => {
+  const r = await call('nbGet', { id: LEGACY })
+  assert.equal('fileName' in r.notebook, false)
+  assert.equal('fileName' in (await call('nbGet', { id: blank.id })).notebook, false)
+})
+
+await test('public headers and pages never carry the file name', async () => {
+  await call('nbPublish', { id: fb.id })
+  await call('nbPublish', { id: fbob.id }, B)
+  const headers = (await call('nbHeaders', {}, undefined)).headers
+  assert.ok(headers.length >= 2)
+  for (const h of headers) assert.equal('fileName' in h, false)
+  const page = (await call('nbPublicGet', { id: fb.id }, undefined)).notebook
+  assert.equal('fileName' in page, false)
+  assert.ok(!JSON.stringify([headers, page]).includes('.ipynb"'))
+  assert.equal(docOf(fb.id).fileName, 'agent loop.ipynb', 'published but the stored name stays')
 })
 
 await test('delete is unchanged', async () => {
