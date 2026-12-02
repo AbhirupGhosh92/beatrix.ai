@@ -20,6 +20,7 @@ import type {
 } from '../lib/blogTypes.ts'
 import type { BlogEditorConfig, BlogHeader } from '../data/blogConfig.ts'
 import type { NotebookEditorConfig, NotebookHeader } from '../data/notebookConfig.ts'
+import type { ImportReport } from '../lib/nbformat.ts'
 import type { NotebookImportResult, NotebookSavePayload, NotebookSaveResult, NotebookSummary, StoredNotebook } from '../lib/notebookResponses.ts'
 import type { BuilderConfig, ResumeEnvelope, ResumeSummary } from '../lib/resumeTypes.ts'
 import type { ResumeData, ResumeView, Structure } from '../lib/resumeValidation.ts'
@@ -306,6 +307,34 @@ export const api = createApi({
       query: ({ id, ...body }) => ({ url: `/api/notebooks/${id}`, method: 'PUT', body }),
       invalidatesTags: (_r, _e, { id }) => ['Notebooks', 'NotebookHeaders', { type: 'Notebook', id }],
     }),
+    // Local JupyterLab hand-off (development only; the server answers 403 on a deployed site). Never carries
+    // the Jupyter token. No success snackbars; status polls must be quiet in the notifications listener.
+    getJupyterStatus: build.query<{ available: boolean; running: boolean; url?: string }, void>({
+      query: () => ({ url: '/api/notebooks/jupyter' }),
+      keepUnusedDataFor: 0,
+    }),
+    getJupyterSyncStatus: build.query<
+      { running: boolean; exists: boolean; lastModified: string | null; changed: boolean },
+      { id: string; since?: string | null }
+    >({
+      query: ({ id, since }) => ({
+        url: `/api/notebooks/${id}/jupyter/status${since ? `?since=${encodeURIComponent(since)}` : ''}`,
+      }),
+      keepUnusedDataFor: 0,
+    }),
+    pushToJupyter: build.mutation<
+      { file: string; openUrl: string; lastModified: string },
+      { id: string; force?: boolean }
+    >({
+      query: ({ id, force }) => ({ url: `/api/notebooks/${id}/jupyter/push`, method: 'POST', body: { force: force === true } }),
+    }),
+    pullFromJupyter: build.mutation<
+      { notebook: StoredNotebook; report: ImportReport; lastModified: string },
+      { id: string; baseVersion: number }
+    >({
+      query: ({ id, baseVersion }) => ({ url: `/api/notebooks/${id}/jupyter/pull`, method: 'POST', body: { baseVersion } }),
+      invalidatesTags: (_r, _e, { id }) => ['Notebooks', 'NotebookHeaders', { type: 'Notebook', id }],
+    }),
     deleteNotebook: build.mutation<{ success: boolean }, string>({
       query: (id) => ({ url: `/api/notebooks/${id}`, method: 'DELETE' }),
       invalidatesTags: ['Notebooks', 'NotebookHeaders'],
@@ -436,6 +465,10 @@ export const {
   useCreateNotebookMutation,
   useSaveNotebookMutation,
   useDeleteNotebookMutation,
+  useGetJupyterStatusQuery,
+  useGetJupyterSyncStatusQuery,
+  usePushToJupyterMutation,
+  usePullFromJupyterMutation,
   usePublishNotebookMutation,
   useUnpublishNotebookMutation,
   useGetNotebookHeadersQuery,
