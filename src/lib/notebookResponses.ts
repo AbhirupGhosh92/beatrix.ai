@@ -28,7 +28,16 @@ export interface NotebookSummary {
 
 /** The author's full notebook (`GET /api/notebooks/[id]`). */
 export interface StoredNotebook extends NotebookSummary {
-  notebook: NbNotebook
+  /** Absent for a legacy notebook (see `legacy`) and for one whose stored object cannot be read. */
+  notebook?: NbNotebook
+  /** True when the stored draft could not be read; the author can replace it by importing again. */
+  unreadable?: boolean
+}
+
+/** Answer of an import or a replace: the stored notebook and what the sanitiser did. */
+export interface NotebookImportResult {
+  notebook: StoredNotebook
+  report: ImportReport
 }
 
 /** What the public page reads: header fields plus the published snapshot. */
@@ -75,12 +84,36 @@ export function unwrapNotebookList(response: unknown): { notebooks: NotebookSumm
 }
 
 export function unwrapNotebook(response: unknown): StoredNotebook {
-  const raw = field(response, 'notebook', 'nbGet/nbSave')
+  const raw = field(response, 'notebook', 'nbGet/nbImport')
   if (typeof raw !== 'object' || raw === null || typeof (raw as Wrapped).id !== 'string') {
     throw new Error('blog function: "notebook" is not a notebook')
   }
   const r = raw as Wrapped
-  return { ...summaryOf(r), notebook: parseStoredNotebook(r.notebook) }
+  const out: StoredNotebook = summaryOf(r)
+  if (r.notebook !== undefined && r.notebook !== null) out.notebook = parseStoredNotebook(r.notebook)
+  if (r.unreadable === true) out.unreadable = true
+  return out
+}
+
+const num = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) ? value : 0)
+
+/** Unwraps an nbImport answer: the stored notebook plus a report copied field by field. */
+export function unwrapNotebookImport(response: unknown): NotebookImportResult {
+  const raw = field(response, 'report', 'nbImport') as Wrapped | null
+  const removedTypes = Array.isArray(raw?.removedTypes)
+    ? (raw.removedTypes as unknown[]).filter((t): t is string => typeof t === 'string')
+    : []
+  return {
+    notebook: unwrapNotebook(response),
+    report: {
+      cells: num(raw?.cells),
+      outputsKept: num(raw?.outputsKept),
+      outputsRemoved: num(raw?.outputsRemoved),
+      outputsCut: num(raw?.outputsCut),
+      imagesRemoved: num(raw?.imagesRemoved),
+      removedTypes,
+    },
+  }
 }
 
 export function unwrapNotebookHeaders(response: unknown): NotebookHeader[] {

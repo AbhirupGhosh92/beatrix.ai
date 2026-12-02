@@ -20,8 +20,7 @@ import type {
 } from '../lib/blogTypes.ts'
 import type { BlogEditorConfig, BlogHeader } from '../data/blogConfig.ts'
 import type { NotebookEditorConfig, NotebookHeader } from '../data/notebookConfig.ts'
-import type { Notebook } from '../lib/notebookDoc.ts'
-import type { NotebookSummary, StoredNotebook } from '../lib/notebookResponses.ts'
+import type { NotebookImportResult, NotebookSummary, StoredNotebook } from '../lib/notebookResponses.ts'
 import type { BuilderConfig, ResumeEnvelope, ResumeSummary } from '../lib/resumeTypes.ts'
 import type { ResumeData, ResumeView, Structure } from '../lib/resumeValidation.ts'
 
@@ -289,16 +288,18 @@ export const api = createApi({
       // The workspace holds the working copy; a cached older version must never reopen as the notebook.
       keepUnusedDataFor: 0,
     }),
-    saveNotebook: build.mutation<
-      StoredNotebook,
-      { id?: string; title: string; description?: string; notebook: Notebook; version?: number }
-    >({
-      query: ({ id, ...body }) => ({
-        url: id ? `/api/notebooks/${id}` : '/api/notebooks',
-        method: id ? 'PUT' : 'POST',
-        body,
-      }),
-      invalidatesTags: ['Notebooks', 'NotebookHeaders'],
+    // The parsed .ipynb is sent as `notebook` (the function sanitises it again); the answer carries the report.
+    importNotebook: build.mutation<NotebookImportResult, { title?: string; notebook: unknown }>({
+      query: (body) => ({ url: '/api/notebooks', method: 'POST', body }),
+      invalidatesTags: ['Notebooks'],
+    }),
+    replaceNotebook: build.mutation<NotebookImportResult, { id: string; notebook: unknown; version: number }>({
+      query: ({ id, ...body }) => ({ url: `/api/notebooks/${id}/import`, method: 'POST', body }),
+      invalidatesTags: (_r, _e, { id }) => ['Notebooks', 'NotebookHeaders', { type: 'Notebook', id }],
+    }),
+    renameNotebook: build.mutation<StoredNotebook, { id: string; title: string; description: string; version: number }>({
+      query: ({ id, ...body }) => ({ url: `/api/notebooks/${id}`, method: 'PUT', body }),
+      invalidatesTags: (_r, _e, { id }) => ['Notebooks', 'NotebookHeaders', { type: 'Notebook', id }],
     }),
     deleteNotebook: build.mutation<{ success: boolean }, string>({
       query: (id) => ({ url: `/api/notebooks/${id}`, method: 'DELETE' }),
@@ -425,7 +426,9 @@ export const {
   useGetNotebookConfigQuery,
   useListNotebooksQuery,
   useGetNotebookQuery,
-  useSaveNotebookMutation,
+  useImportNotebookMutation,
+  useReplaceNotebookMutation,
+  useRenameNotebookMutation,
   useDeleteNotebookMutation,
   usePublishNotebookMutation,
   useUnpublishNotebookMutation,
@@ -460,3 +463,6 @@ export const {
   useTailorResumeMutation,
   useSkillMatchMutation,
 } = api
+
+/** URL of the `.ipynb` download of a notebook (a plain link or navigation, not an RTK Query call). */
+export const notebookExportUrl = (id: string): string => `/api/notebooks/${id}/export`
