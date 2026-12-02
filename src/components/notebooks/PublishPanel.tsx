@@ -1,28 +1,23 @@
 'use client'
 
 import { ExternalLink } from 'lucide-react'
-import { useState } from 'react'
-import { charCount } from '../../lib/notebookDoc.ts'
 import type { NotebookStatus } from '../../lib/notebookResponses.ts'
 import { usePublishNotebookMutation, useUnpublishNotebookMutation } from '../../store/api.ts'
-import CharCounter from '../blog/CharCounter.tsx'
 
 interface Props {
   id: string
   status: NotebookStatus
-  initialDescription: string
+  /** The description to publish with (empty: the server uses the first text cell). */
+  description: string
   maxDescriptionLength: number
-  /** The working copy differs from the saved one: publish would publish the older saved snapshot. */
-  dirty: boolean
   /** Called with the stored status, description and version after a publish or unpublish. */
   onChanged: (status: NotebookStatus, description: string, version: number) => void
 }
 
-export default function PublishPanel({ id, status, initialDescription, maxDescriptionLength, dirty, onChanged }: Props) {
+export default function PublishPanel({ id, status, description, maxDescriptionLength, onChanged }: Props) {
   const [publish, { isLoading: publishing }] = usePublishNotebookMutation()
   const [unpublish, { isLoading: unpublishing }] = useUnpublishNotebookMutation()
-  const [description, setDescription] = useState(initialDescription)
-  const chars = charCount(description)
+  const chars = Array.from(description).length
   const tooLong = chars > maxDescriptionLength
   const busy = publishing || unpublishing
   const published = status === 'published'
@@ -30,7 +25,6 @@ export default function PublishPanel({ id, status, initialDescription, maxDescri
   const doPublish = async () => {
     try {
       const saved = await publish({ id, description: description.trim() || undefined }).unwrap()
-      setDescription(saved.description)
       onChanged(saved.status, saved.description, saved.version)
     } catch {
       // Already reported by the error snackbar.
@@ -53,15 +47,10 @@ export default function PublishPanel({ id, status, initialDescription, maxDescri
           {published ? 'Published' : 'Draft'}
         </span>
       </div>
-      <label className="flex flex-col gap-1">
-        <span className="text-meta-strong">Description (shown in the public list; leave empty to use the first text cell)</span>
-        <textarea className="textarea textarea-bordered w-full" rows={2} value={description} onChange={(event) => setDescription(event.target.value)} />
-        <CharCounter label="Description length" count={chars} max={maxDescriptionLength} />
-      </label>
-      <p className="text-meta">The public page shows the last published snapshot. Later edits stay private until you publish again.</p>
-      {dirty && <p className="text-meta">Save your changes first: publishing uses the saved notebook.</p>}
+      <p className="text-meta">Publishing uses the stored notebook. The public page shows the last published snapshot: replacing the content or renaming stays private until you publish again.</p>
+      {tooLong && <p className="text-error">The description is over the limit.</p>}
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className="button-primary" disabled={busy || dirty || tooLong} onClick={() => void doPublish()}>
+        <button type="button" className="button-primary" disabled={busy || tooLong} onClick={() => void doPublish()}>
           {published ? 'Publish again' : 'Publish'}
         </button>
         {published && (

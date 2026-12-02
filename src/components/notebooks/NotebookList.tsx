@@ -1,6 +1,6 @@
 'use client'
 
-import { FilePlus, PenLine, Trash2 } from 'lucide-react'
+import { FileUp, PenLine, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import type { NotebookSummary } from '../../lib/notebookResponses.ts'
 import { useDeleteNotebookMutation } from '../../store/api.ts'
@@ -12,10 +12,10 @@ interface Props {
   showAll: boolean
   onToggleAll: (all: boolean) => void
   onOpen: (id: string) => void
-  onNew: () => void
+  onImport: () => void
 }
 
-export default function NotebookList({ notebooks, canSeeAll, showAll, onToggleAll, onOpen, onNew }: Props) {
+export default function NotebookList({ notebooks, canSeeAll, showAll, onToggleAll, onOpen, onImport }: Props) {
   const [deleteNotebook, { isLoading: deleting }] = useDeleteNotebookMutation()
   const [confirming, setConfirming] = useState<string | null>(null)
   const sorted = [...notebooks].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
@@ -32,8 +32,9 @@ export default function NotebookList({ notebooks, canSeeAll, showAll, onToggleAl
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <button type="button" className="button-primary flex items-center gap-2" onClick={onNew}>
-          <FilePlus size={16} aria-hidden="true" /> New notebook
+        <button type="button" className="button-primary flex items-center gap-2" onClick={onImport}>
+          <FileUp size={16} aria-hidden="true" /> Import
+
         </button>
         {canSeeAll && (
           <label className="flex cursor-pointer items-center gap-2">
@@ -44,7 +45,7 @@ export default function NotebookList({ notebooks, canSeeAll, showAll, onToggleAl
       </div>
 
       {sorted.length === 0 ? (
-        <p className="text-muted">No notebooks yet. Start one with New notebook.</p>
+        <p className="text-muted">No notebooks yet. Start one with Import.</p>
       ) : (
         <ul className="flex flex-col gap-3">
           {sorted.map((nb) => (
@@ -53,9 +54,15 @@ export default function NotebookList({ notebooks, canSeeAll, showAll, onToggleAl
                 <div className="flex flex-wrap items-center gap-2">
                   <p className="min-w-0 truncate font-semibold">{nb.title || 'Untitled'}</p>
                   <span className="notebook-badge" data-status={nb.status}>
-                    {nb.status === 'published' ? 'Published' : 'Draft'}
+                    {nb.status === 'published' ? (nb.legacy ? 'Published (old format, not shown publicly)' : 'Published') : 'Draft'}
                   </span>
+                  {nb.legacy && (
+                    <span className="notebook-badge" data-status="legacy">
+                      Old format
+                    </span>
+                  )}
                 </div>
+                {nb.legacy && <p className="text-meta">Created with the earlier editor, not importable. Import a .ipynb file to replace it, or delete it.</p>}
                 <p className="text-meta">
                   {nb.cellCount} {nb.cellCount === 1 ? 'cell' : 'cells'}, updated {nb.updatedAt ? new Date(nb.updatedAt).toLocaleString() : '-'}
                   {showAll && nb.authorEmail && <span className="break-all"> by {nb.authorEmail}</span>}
