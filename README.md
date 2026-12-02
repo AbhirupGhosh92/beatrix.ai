@@ -150,7 +150,7 @@ The deploy pipeline never destroys data (plans that delete or replace stateful r
 | `npm run typecheck` | `next typegen && tsc --noEmit` |
 | `npm run lint:fix` | `eslint . --fix` |
 | `npm run check:blog` | `npm run functions:build && node --experimental-strip-types --no-warnings scripts/check-blog-contract.mjs` |
-| `npm run check:notebooks` | `npm run functions:build && node --experimental-strip-types --no-warnings scripts/check-nbformat.mjs && node --experimental-strip-types --no-warnings scripts/check-notebook-import.mjs && node --experimental-strip-types --no-warnings scripts/check-notebook-access.mjs && node --experimental-strip-types --no-warnings scripts/check-notebook-render.mjs` |
+| `npm run check:notebooks` | `npm run functions:build && node --experimental-strip-types --no-warnings scripts/check-nbformat.mjs && node --experimental-strip-types --no-warnings scripts/check-notebook-import.mjs && node --experimental-strip-types --no-warnings scripts/check-nbformat-edit.mjs && node --experimental-strip-types --no-warnings scripts/check-notebook-save.mjs && node --experimental-strip-types --no-warnings scripts/check-notebook-ui.mjs && node --experimental-strip-types --no-warnings scripts/check-notebook-access.mjs && node --experimental-strip-types --no-warnings scripts/check-notebook-render.mjs` |
 | `npm run check` | `npm run typecheck && npm run lint` |
 | `npm run clean` | `rm -rf .next out next-env.d.ts *.tsbuildinfo` |
 | `npm run functions:build` | `pnpm --prefix functions run build` |
@@ -231,7 +231,9 @@ src/
 │   │   │   │   │   └── route.ts
 │   │   │   │   └── publish/
 │   │   │   │       └── route.ts
-│   │   │   └── config/
+│   │   │   ├── config/
+│   │   │   │   └── route.ts
+│   │   │   └── create/
 │   │   │       └── route.ts
 │   │   ├── posts/
 │   │   │   └── [id]/
@@ -327,8 +329,10 @@ src/
 │   │   ├── StoreProvider.tsx
 │   │   └── ThemeToggle.tsx
 │   ├── notebooks/
+│   │   ├── CellEditor.tsx
 │   │   ├── ImportPanel.tsx
 │   │   ├── NotebookContent.tsx
+│   │   ├── NotebookEditorBody.tsx
 │   │   ├── NotebookList.tsx
 │   │   ├── NotebooksPage.tsx
 │   │   ├── NotebookTextCell.tsx
@@ -412,6 +416,8 @@ src/
 │   ├── navigationProgress.ts
 │   ├── nbformat.ts
 │   ├── notebookConfigSanitize.ts
+│   ├── notebookEditorState.ts
+│   ├── notebookModules.ts
 │   ├── notebookResponses.ts
 │   ├── readerPrefs.ts
 │   ├── readTime.ts
@@ -473,6 +479,7 @@ src/
     │   ├── landing.css
     │   ├── navigation.css
     │   ├── notebook-content.css
+    │   ├── notebook-editor.css
     │   ├── notebook-import.css
     │   ├── release-notes.css
     │   ├── rich-editor.css
