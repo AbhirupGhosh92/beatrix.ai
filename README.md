@@ -150,7 +150,8 @@ The deploy pipeline never destroys data (plans that delete or replace stateful r
 | `npm run typecheck` | `next typegen && tsc --noEmit` |
 | `npm run lint:fix` | `eslint . --fix` |
 | `npm run check:blog` | `npm run functions:build && node --experimental-strip-types --no-warnings scripts/check-blog-contract.mjs` |
-| `npm run check:notebooks` | `npm run functions:build && node --experimental-strip-types --no-warnings scripts/check-nbformat.mjs && node --experimental-strip-types --no-warnings scripts/check-notebook-import.mjs && node --experimental-strip-types --no-warnings scripts/check-nbformat-edit.mjs && node --experimental-strip-types --no-warnings scripts/check-notebook-save.mjs && node --experimental-strip-types --no-warnings scripts/check-notebook-ui.mjs && node --experimental-strip-types --no-warnings scripts/check-notebook-access.mjs && node --experimental-strip-types --no-warnings scripts/check-notebook-render.mjs` |
+| `npm run jupyterlab` | `node scripts/jupyterlab/start.mjs` |
+| `npm run check:notebooks` | `npm run functions:build && node --experimental-strip-types --no-warnings scripts/check-nbformat.mjs && node --experimental-strip-types --no-warnings scripts/check-notebook-import.mjs && node --experimental-strip-types --no-warnings scripts/check-notebook-save.mjs && node --experimental-strip-types --no-warnings scripts/check-notebook-jupyter.mjs && node --experimental-strip-types --no-warnings scripts/check-jupyter-launcher.mjs && node --experimental-strip-types --no-warnings scripts/check-jupyter-integration.mjs && node --experimental-strip-types --no-warnings scripts/check-notebook-jupyter-ui.mjs && node --experimental-strip-types --no-warnings scripts/check-notebook-access.mjs && node --experimental-strip-types --no-warnings scripts/check-notebook-render.mjs` |
 | `npm run check` | `npm run typecheck && npm run lint` |
 | `npm run clean` | `rm -rf .next out next-env.d.ts *.tsbuildinfo` |
 | `npm run functions:build` | `pnpm --prefix functions run build` |
@@ -229,11 +230,20 @@ src/
 │   │   │   │   │   └── route.ts
 │   │   │   │   ├── import/
 │   │   │   │   │   └── route.ts
+│   │   │   │   ├── jupyter/
+│   │   │   │   │   ├── pull/
+│   │   │   │   │   │   └── route.ts
+│   │   │   │   │   ├── push/
+│   │   │   │   │   │   └── route.ts
+│   │   │   │   │   └── status/
+│   │   │   │   │       └── route.ts
 │   │   │   │   └── publish/
 │   │   │   │       └── route.ts
 │   │   │   ├── config/
 │   │   │   │   └── route.ts
-│   │   │   └── create/
+│   │   │   ├── create/
+│   │   │   │   └── route.ts
+│   │   │   └── jupyter/
 │   │   │       └── route.ts
 │   │   ├── posts/
 │   │   │   └── [id]/
@@ -329,16 +339,17 @@ src/
 │   │   ├── StoreProvider.tsx
 │   │   └── ThemeToggle.tsx
 │   ├── notebooks/
-│   │   ├── CellEditor.tsx
 │   │   ├── ImportPanel.tsx
+│   │   ├── JupyterPanel.tsx
+│   │   ├── NewNotebookDialog.tsx
 │   │   ├── NotebookContent.tsx
-│   │   ├── NotebookEditorBody.tsx
 │   │   ├── NotebookList.tsx
 │   │   ├── NotebooksPage.tsx
 │   │   ├── NotebookTextCell.tsx
 │   │   ├── NotebookView.tsx
 │   │   ├── OutputView.tsx
-│   │   └── PublishPanel.tsx
+│   │   ├── PublishPanel.tsx
+│   │   └── useJupyterSync.ts
 │   ├── resume/
 │   │   ├── AiPanel.tsx
 │   │   ├── AttachedApplications.tsx
@@ -413,11 +424,11 @@ src/
 │   ├── homeConfigSanitize.ts
 │   ├── jsonDefaults.ts
 │   ├── jsonTree.ts
+│   ├── jupyterLocal.ts
+│   ├── jupyterSyncDecision.ts
 │   ├── navigationProgress.ts
 │   ├── nbformat.ts
 │   ├── notebookConfigSanitize.ts
-│   ├── notebookEditorState.ts
-│   ├── notebookModules.ts
 │   ├── notebookResponses.ts
 │   ├── readerPrefs.ts
 │   ├── readTime.ts
@@ -454,7 +465,10 @@ src/
 │   ├── resumeService.ts
 │   ├── routeHelpers.ts
 │   ├── sessionService.ts
-│   └── userService.ts
+│   ├── userService.ts
+│   └── jupyterLocal/
+│       ├── client.ts
+│       └── guard.ts
 ├── store/
 │   ├── api.ts
 │   ├── hooks.ts
@@ -479,8 +493,8 @@ src/
     │   ├── landing.css
     │   ├── navigation.css
     │   ├── notebook-content.css
-    │   ├── notebook-editor.css
     │   ├── notebook-import.css
+    │   ├── notebook-jupyter.css
     │   ├── release-notes.css
     │   ├── rich-editor.css
     │   ├── skills-tabs.css
