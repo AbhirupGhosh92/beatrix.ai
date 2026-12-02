@@ -1,7 +1,8 @@
 // Local JupyterLab hand-off (OpenSpec change `jupyterlab-local-sync`, design D1/D4). Pure functions:
 // the decision whether a hand-off is offered comes from the server's own environment, never from a
-// request header (the Host check can only narrow it further). Imports nothing at run time, so a
-// contract script can run it directly.
+// request header (the Host check can only narrow it further). Imports only the pure file-name validator,
+// so a contract script can run it directly.
+import { parseJupyterFileName } from './jupyterFileName.ts'
 
 /** Cloud Run / App Hosting set these; any one of them means a deployed site. */
 export const CLOUD_RUN_MARKERS = ['K_SERVICE', 'K_REVISION', 'K_CONFIGURATION'] as const
@@ -65,9 +66,26 @@ export function notebookFileName(title: unknown, id: unknown): string | null {
   return `${slugOf(title) || 'notebook'}__${id}.ipynb`
 }
 
-/** True for exactly the names `notebookFileName` produces. */
+/** A chosen name is valid only when it is already in the normalised form `parseJupyterFileName` produces. */
+function isChosenName(name: unknown): name is string {
+  if (typeof name !== 'string' || name === '') return false
+  const parsed = parseJupyterFileName(name)
+  return parsed.ok && parsed.name === name
+}
+
+/** True for the automatic names `notebookFileName` produces and for a valid chosen name (one path segment). */
 export function isSafeNotebookFileName(name: string): boolean {
-  return SAFE_FILE.test(name)
+  return SAFE_FILE.test(name) || isChosenName(name)
+}
+
+/**
+ * The local file name of a stored notebook: its chosen `fileName` when valid unchanged, the automatic name
+ * when none is chosen (absent, null or empty), and null when a stored name is present but not valid.
+ */
+export function fileNameFor(stored: { title: unknown; id: unknown; fileName?: unknown }): string | null {
+  const chosen = stored.fileName
+  if (chosen === undefined || chosen === null || chosen === '') return notebookFileName(stored.title, stored.id)
+  return isChosenName(chosen) ? chosen : null
 }
 
 /** The two request headers that carry an owner-entered JupyterLab address (`jupyterlab-endpoint`, design D1). */

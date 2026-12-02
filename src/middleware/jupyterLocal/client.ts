@@ -19,7 +19,7 @@ import {
   HANDOFF_UNAVAILABLE_MESSAGE,
   JUPYTER_NOT_RUNNING_MESSAGE,
   localHandoffAvailable,
-  notebookFileName,
+  fileNameFor,
   parseConnectionFile,
 } from '../../lib/jupyterLocal.ts'
 import type { JupyterSource, JupyterTarget } from '../../lib/jupyterLocal.ts'
@@ -271,10 +271,19 @@ async function ownNotebook(deps: JupyterDeps, id: string): Promise<StoredNoteboo
 }
 
 function fileOf(stored: StoredNotebook): string {
-  const name = notebookFileName(stored.title, stored.id)
-  if (!name) throw new JupyterError(404, 'Notebook not found.')
+  const name = fileNameFor(stored)
+  if (!name) {
+    // A stored name that is present but invalid is a 409; an unusable id stays a 404.
+    if (stored.fileName !== undefined && stored.fileName !== null && stored.fileName !== '') {
+      throw new JupyterError(409, "This notebook's file name is not valid. Choose another.")
+    }
+    throw new JupyterError(404, 'Notebook not found.')
+  }
   return name
 }
+
+/** The name as one URL path segment (spaces and every other special character percent-encoded). */
+const segment = (name: string): string => encodeURIComponent(name)
 
 interface FileMeta {
   exists: boolean
@@ -282,7 +291,7 @@ interface FileMeta {
 }
 
 async function fileMeta(deps: JupyterDeps, conn: JupyterTarget, name: string): Promise<FileMeta> {
-  const resource = `/api/contents/${name}?content=0`
+  const resource = `/api/contents/${segment(name)}?content=0`
   const res = await call(deps, conn, resource)
   if (res.status === 404) return { exists: false, lastModified: null }
   if (res.status !== 200) throw unexpected(deps, 'GET', resource, res.status, await reasonOf(res, conn.token))
@@ -309,7 +318,7 @@ export async function pushNotebook(
       'exists: this notebook is already in JupyterLab and may hold changes that are not on the site yet.',
     )
   }
-  const putResource = `/api/contents/${name}`
+  const putResource = `/api/contents/${segment(name)}`
   const res = await call(deps, conn, putResource, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
@@ -319,7 +328,7 @@ export async function pushNotebook(
   const model = await readJson(deps, res, 'PUT', putResource)
   const lastModified = typeof model.last_modified === 'string' ? model.last_modified : (await fileMeta(deps, conn, name)).lastModified
   if (!lastModified) throw unexpected(deps, 'PUT', putResource, 'no-last-modified')
-  return { file: name, openUrl: `${conn.url}/lab/tree/${name}`, lastModified }
+  return { file: name, openUrl: `${conn.url}/lab/tree/${segment(name)}`, lastModified }
 }
 
 /** `GET .../jupyter/status`: `changed` is true when the file exists and its time differs from `since` (or none given). */
@@ -372,7 +381,7 @@ export async function pullNotebook(
       `The file is over the limit of ${mb} MB (maxImportBytes). In JupyterLab use Kernel > Restart Kernel and Clear Outputs, then save again.`,
     )
   }
-  const pullResource = `/api/contents/${name}?type=notebook&content=1`
+  const pullResource = `/api/contents/${segment(name)}?type=notebook&content=1`
   const res = await call(deps, conn, pullResource)
   if (res.status === 404) throw new JupyterError(404, 'The notebook is not in JupyterLab yet. Open it in JupyterLab first.')
   if (res.status !== 200) throw unexpected(deps, 'GET', pullResource, res.status, await reasonOf(res, conn.token))
