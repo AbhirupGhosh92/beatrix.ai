@@ -6,6 +6,7 @@ import 'server-only'
 import { NextRequest, NextResponse } from 'next/server'
 import type { NotebookConfig, NotebookHeader } from '../data/notebookConfig.ts'
 import { can, type Role } from '../lib/access.ts'
+import { parseJupyterFileName } from '../lib/jupyterFileName.ts'
 import { exportNotebook } from '../lib/nbformat.ts'
 import {
   unwrapNotebook,
@@ -160,9 +161,13 @@ export async function readSaveBody(request: NextRequest): Promise<Record<string,
 export async function saveNotebook(
   cookie: string,
   id: string,
-  input: { version: unknown; title?: unknown; description?: unknown; cells?: unknown },
+  input: { version: unknown; title?: unknown; description?: unknown; cells?: unknown; fileName?: string | null },
 ): Promise<NotebookImportResult> {
   if (!PUBLIC_ID.test(id)) throw notFound()
+  if (input.fileName !== undefined) {
+    const parsed = parseJupyterFileName(input.fileName === null ? '' : input.fileName)
+    if (!parsed.ok) throw new CloudFunctionError(400, parsed.reason)
+  }
   return unwrapNotebookImport(
     await call<unknown>('nbSave', cookie, {
       id,
@@ -170,6 +175,7 @@ export async function saveNotebook(
       title: input.title,
       description: input.description,
       cells: input.cells,
+      fileName: input.fileName,
     }),
   )
 }

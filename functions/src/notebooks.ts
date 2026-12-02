@@ -3,6 +3,7 @@ import { FieldValue, type DocumentReference } from "firebase-admin/firestore";
 import { requireSession } from "./auth";
 import { blogBucket, db } from "./firebase";
 import { ApiError } from "./http";
+import { fileNameKey, parseJupyterFileName } from "./jupyterFileName";
 import { blankNotebook, charCount, parseStoredNotebook, sanitizeNotebook, utf8Length, type ImportReport, type NbNotebook } from "./nbformat";
 import { readNotebookConfig, type NotebookConfig } from "./notebookValidation";
 import type { Role } from "./policy";
@@ -25,7 +26,8 @@ import type { Role } from "./policy";
  * without reading them).
  *
  * Summary = { id, title, description, status: "draft"|"published", cellCount, version, createdAt,
- *             updatedAt, publishedAt: string|null, legacy?: true, authorEmail? (admin only) }
+ *             updatedAt, publishedAt: string|null, legacy?: true, fileName? (the chosen JupyterLab file
+ *             name; author and admin views only, never public), authorEmail? (admin only) }
  * Stored  = Summary & { notebook?: NbNotebook (absent when legacy or unreadable), unreadable?: true }
  *
  * nbList      { scope?: "own"|"all" }                -> { notebooks: Summary[], canSeeAll }
@@ -37,8 +39,13 @@ import type { Role } from "./policy";
  *             published.json untouched). The notebook is sanitised here (sanitizeNotebook).
  * nbCreate    { title? }                              -> { notebook: Stored } a blank notebook (one empty code
  *             cell; title or "Untitled notebook"; same per-author cap as nbImport).
- * nbSave      { id, version, title?, description? } -> { notebook: Stored, report }
- *             metadata-only save (title and description; any notebook, also legacy or unreadable). Author
+ * nbSave      { id, version, title?, description?, fileName? } -> { notebook: Stored, report }
+ *             metadata-only save (title, description and the JupyterLab file name; any notebook, also legacy
+ *             or unreadable, except that setting a file name needs a readable nbformat notebook: 409 "Import
+ *             a .ipynb file first."). `fileName` absent = unchanged, null or "" = back to the automatic name,
+ *             a string is validated and normalised by parseJupyterFileName (400 with its fixed reason) and
+ *             must be unique among the author's notebooks, case-insensitively (409 naming the other title;
+ *             checked inside the transaction with the author's own `authorEmail ==` query, no new index). Author
  *             only (the admin cannot rewrite), `version` REQUIRED (400), mismatch -> 409. A `cells` field is
  *             refused (400): notebook content changes only through nbImport (JupyterLab sync or upload).
  * nbDelete    { id }                                  -> { success: true } (both objects and the doc)
@@ -75,6 +82,8 @@ export interface StoredNotebookDoc {
   storedFormat?: string;
   /** "nbformat4" when published.json was written by nbPublish; absent = not public. */
   publishedFormat?: string;
+  /** The author's chosen file name in a local JupyterLab (normalised, with .ipynb); absent = automatic. Never public. */
+  fileName?: string;
 }
 
 type Body = Record<string, unknown>;
@@ -182,6 +191,7 @@ export function summaryOf(id: string, d: StoredNotebookDoc, withAuthor: boolean)
     publishedAt: d.publishedAt ?? null,
   };
   if (isLegacy(d)) out.legacy = true;
+  if (d.fileName) out.fileName = d.fileName;
   if (withAuthor) out.authorEmail = d.authorEmail;
   return out;
 }
@@ -413,12 +423,35 @@ export function createNotebookActions(deps: Deps): Record<string, (body: Body) =
     if (body.cells !== undefined && body.cells !== null) {
       throw new ApiError(400, "Notebook content changes only by importing a .ipynb file.");
     }
+    // undefined = leave unchanged, null = clear (automatic name), string = the normalised name.
+    let fileName: string | null | undefined;
+    if (body.fileName !== undefined) {
+      const parsed = parseJupyterFileName(body.fileName === null ? "" : body.fileName);
+      if (!parsed.ok) throw new ApiError(400, parsed.reason);
+      fileName = parsed.name;
+    }
     const next = await io.db().runTransaction(async (tx) => {
       const r: DocumentReference = ref(id);
       const snap = await tx.get(r);
       // Only the author writes: the admin may read and delete any notebook, not rewrite it.
       const current = visible(snap.exists ? (snap.data() as StoredNotebookDoc) : undefined, email, role, false);
       if (current.version !== expected) throw new ApiError(409, "This notebook changed elsewhere. Reload to continue.");
+      if (typeof fileName === "string") {
+        // A notebook that cannot be opened in JupyterLab (legacy or unreadable) cannot get a file name.
+        if (isLegacy(current) || (await readNotebook(draftPath(id))) === null) {
+          throw new ApiError(409, "Import a .ipynb file first.");
+        }
+        // Unique among the author's own notebooks; the transaction reads them, so a concurrent clash retries.
+        const mine = await tx.get(io.db().collection(COLLECTION).where("authorEmail", "==", email));
+        const key = fileNameKey(fileName);
+        const clash = mine.docs.find((d) => {
+          const other = d.data() as StoredNotebookDoc;
+          return d.id !== id && typeof other.fileName === "string" && fileNameKey(other.fileName) === key;
+        });
+        if (clash) {
+          throw new ApiError(409, `That file name is already used by the notebook "${(clash.data() as StoredNotebookDoc).title}".`);
+        }
+      }
       const updated: StoredNotebookDoc = {
         ...current, // status and the published snapshot fields stay as they are
         version: current.version + 1,
@@ -426,6 +459,8 @@ export function createNotebookActions(deps: Deps): Record<string, (body: Body) =
       };
       if (title !== undefined) updated.title = title;
       if (description !== undefined) updated.description = description;
+      if (typeof fileName === "string") updated.fileName = fileName;
+      else if (fileName === null) delete updated.fileName;
       tx.set(r, updated);
       return updated;
     });
