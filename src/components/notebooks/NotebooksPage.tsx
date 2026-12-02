@@ -5,11 +5,12 @@ import { useState } from 'react'
 import { useGetNotebookConfigQuery, useListNotebooksQuery } from '../../store/api.ts'
 import { ErrorState, SkeletonPage } from '../ui/Skeleton.tsx'
 import ImportPanel from './ImportPanel.tsx'
+import NewNotebookDialog from './NewNotebookDialog.tsx'
 import NotebookList from './NotebookList.tsx'
 import NotebookView from './NotebookView.tsx'
 
-/** `null` shows the list, `'import'` the import panel, anything else the notebook with that id. */
-type Showing = string | 'import' | null
+/** `null` shows the list, `'import'` the import panel, `'new'` the title dialog, anything else the notebook with that id. */
+type Showing = string | 'import' | 'new' | null
 
 // The notebook workspace: the author's notebooks, import, and the read-only view of the one that is
 // open (?open=<id> deep link).
@@ -51,6 +52,10 @@ export default function NotebooksPage() {
     )
   }
 
+  if (showing === 'new') {
+    return <NewNotebookDialog maxTitleLength={config.maxTitleLength} onCreated={setShowing} onCancel={() => setShowing(null)} />
+  }
+
   if (showing) return <NotebookView key={showing} id={showing} config={config} onClose={() => setShowing(null)} />
 
   return (
@@ -61,6 +66,7 @@ export default function NotebooksPage() {
       onToggleAll={setShowAll}
       onOpen={setShowing}
       onImport={() => setShowing('import')}
+      onNew={() => setShowing('new')}
     />
   )
 }

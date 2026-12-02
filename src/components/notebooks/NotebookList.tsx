@@ -3,7 +3,7 @@
 import { FilePlus, FileUp, PenLine, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import type { NotebookSummary } from '../../lib/notebookResponses.ts'
-import { useCreateNotebookMutation, useDeleteNotebookMutation } from '../../store/api.ts'
+import { useDeleteNotebookMutation } from '../../store/api.ts'
 
 interface Props {
   notebooks: NotebookSummary[]
@@ -13,11 +13,11 @@ interface Props {
   onToggleAll: (all: boolean) => void
   onOpen: (id: string) => void
   onImport: () => void
+  onNew: () => void
 }
 
-export default function NotebookList({ notebooks, canSeeAll, showAll, onToggleAll, onOpen, onImport }: Props) {
+export default function NotebookList({ notebooks, canSeeAll, showAll, onToggleAll, onOpen, onImport, onNew }: Props) {
   const [deleteNotebook, { isLoading: deleting }] = useDeleteNotebookMutation()
-  const [createNotebook, { isLoading: creating }] = useCreateNotebookMutation()
   const [confirming, setConfirming] = useState<string | null>(null)
   const sorted = [...notebooks].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
 
@@ -30,20 +30,11 @@ export default function NotebookList({ notebooks, canSeeAll, showAll, onToggleAl
     }
   }
 
-  const create = async () => {
-    try {
-      const created = await createNotebook().unwrap()
-      onOpen(created.id)
-    } catch {
-      // Already reported by the error snackbar.
-    }
-  }
-
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button" className="button-primary flex items-center gap-2" disabled={creating} onClick={() => void create()}>
+          <button type="button" className="button-primary flex items-center gap-2" onClick={onNew}>
             <FilePlus size={16} aria-hidden="true" /> New notebook
           </button>
           <button type="button" className="button-secondary flex items-center gap-2" onClick={onImport}>

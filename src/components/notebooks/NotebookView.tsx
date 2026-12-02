@@ -8,6 +8,7 @@ import type { ApiError } from '../../store/api.ts'
 import { notebookExportUrl, useDeleteNotebookMutation, useGetNotebookQuery, useSaveNotebookMutation } from '../../store/api.ts'
 import CharCounter from '../blog/CharCounter.tsx'
 import { ErrorState, SkeletonPage } from '../ui/Skeleton.tsx'
+import JupyterPanel from './JupyterPanel.tsx'
 import ImportPanel from './ImportPanel.tsx'
 import NotebookContent from './NotebookContent.tsx'
 import PublishPanel from './PublishPanel.tsx'
@@ -27,11 +28,12 @@ interface BodyProps {
   onVersion: (version: number) => void
   onReplace: () => void
   onReload: () => void
+  refreshVersion: () => Promise<number>
   onClose: () => void
 }
 
 // Everything but the replace panel; keyed by the stored version so a reload resets the form.
-function NotebookBody({ data, config, version, onVersion, onReplace, onReload, onClose }: BodyProps) {
+function NotebookBody({ data, config, version, onVersion, onReplace, onReload, refreshVersion, onClose }: BodyProps) {
   const [saveNotebook, { isLoading: renaming }] = useSaveNotebookMutation()
   const [deleteNotebook, { isLoading: deleting }] = useDeleteNotebookMutation()
   const [title, setTitle] = useState(data.title)
@@ -147,6 +149,7 @@ function NotebookBody({ data, config, version, onVersion, onReplace, onReload, o
         </div>
       ) : (
         <>
+          <JupyterPanel id={data.id} siteVersion={version} refreshVersion={refreshVersion} />
           <PublishPanel
             id={data.id}
             status={status}
@@ -222,6 +225,11 @@ export default function NotebookView({ id, config, onClose }: Props) {
       onReload={() => {
         setLive(null)
         void query.refetch()
+      }}
+      refreshVersion={async () => {
+        const fresh = await query.refetch()
+        setLive(null)
+        return fresh.data?.version ?? version
       }}
       onClose={onClose}
     />
