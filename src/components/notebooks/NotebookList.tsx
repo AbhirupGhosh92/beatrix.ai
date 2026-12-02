@@ -1,9 +1,9 @@
 'use client'
 
-import { FileUp, PenLine, Trash2 } from 'lucide-react'
+import { FilePlus, FileUp, PenLine, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import type { NotebookSummary } from '../../lib/notebookResponses.ts'
-import { useDeleteNotebookMutation } from '../../store/api.ts'
+import { useCreateNotebookMutation, useDeleteNotebookMutation } from '../../store/api.ts'
 
 interface Props {
   notebooks: NotebookSummary[]
@@ -17,6 +17,7 @@ interface Props {
 
 export default function NotebookList({ notebooks, canSeeAll, showAll, onToggleAll, onOpen, onImport }: Props) {
   const [deleteNotebook, { isLoading: deleting }] = useDeleteNotebookMutation()
+  const [createNotebook, { isLoading: creating }] = useCreateNotebookMutation()
   const [confirming, setConfirming] = useState<string | null>(null)
   const sorted = [...notebooks].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
 
@@ -29,13 +30,26 @@ export default function NotebookList({ notebooks, canSeeAll, showAll, onToggleAl
     }
   }
 
+  const create = async () => {
+    try {
+      const created = await createNotebook().unwrap()
+      onOpen(created.id)
+    } catch {
+      // Already reported by the error snackbar.
+    }
+  }
+
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <button type="button" className="button-primary flex items-center gap-2" onClick={onImport}>
-          <FileUp size={16} aria-hidden="true" /> Import
-
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" className="button-primary flex items-center gap-2" disabled={creating} onClick={() => void create()}>
+            <FilePlus size={16} aria-hidden="true" /> New notebook
+          </button>
+          <button type="button" className="button-secondary flex items-center gap-2" onClick={onImport}>
+            <FileUp size={16} aria-hidden="true" /> Import
+          </button>
+        </div>
         {canSeeAll && (
           <label className="flex cursor-pointer items-center gap-2">
             <input type="checkbox" className="toggle" checked={showAll} onChange={(event) => onToggleAll(event.target.checked)} />
@@ -45,7 +59,7 @@ export default function NotebookList({ notebooks, canSeeAll, showAll, onToggleAl
       </div>
 
       {sorted.length === 0 ? (
-        <p className="text-muted">No notebooks yet. Start one with Import.</p>
+        <p className="text-muted">No notebooks yet. Start one with New notebook or Import.</p>
       ) : (
         <ul className="flex flex-col gap-3">
           {sorted.map((nb) => (
