@@ -12,9 +12,9 @@ The role is the `role` field of `allowed_emails/{email}` in Firestore. No entry 
 | `user-base` | Reader plus the basic features: resume builder and job tracker with the base limits (`features:basic`). | Set by an admin in `/admin/access`. | Hierarchy: holds everything `reader` holds. |
 | `user-advanced` | Base user plus customization and the advanced limits (`features:advanced`). | Set by an admin. | Hierarchy: holds everything `user-base` holds. |
 | `admin` | Advanced user plus the CMS and user management (`cms:write`), blog authoring (always) and notebooks (`notebook:write`). | Set by an admin; the first admin with `scripts/add-admin.sh <env> <email>`. | Top of the hierarchy: holds everything below it. |
-| `notebook-creator` | A reader plus writing notebooks and running code (`site:view`, `notebook:write`). Nothing from `features:*` or `cms:write`. | Set by an admin in `/admin/access`. | Outside the hierarchy: it inherits nothing from `user-base` or `user-advanced`, and no other role inherits it (only `admin` also holds `notebook:write`). |
+| `notebook-creator` | A reader plus importing, managing and publishing Jupyter notebooks (`site:view`, `notebook:write`). Nothing from `features:*` or `cms:write`. | Set by an admin in `/admin/access`. | Outside the hierarchy: it inherits nothing from `user-base` or `user-advanced`, and no other role inherits it (only `admin` also holds `notebook:write`). |
 
-**Warning:** `notebook-creator` (and `admin`) can run code on the machine that hosts a local run of the site. Running is refused on every deployed environment, but on a developer machine the code runs with that machine's privileges. Grant the role only to people you would trust with a shell on that machine.
+**Note:** `notebook-creator` (and `admin`) can publish public pages: whatever a notebook shows after import is visible to anyone. The site never runs code; notebooks are written and run in JupyterLab on the author's own machine and imported as `.ipynb` files.
 
 ## Permissions
 
