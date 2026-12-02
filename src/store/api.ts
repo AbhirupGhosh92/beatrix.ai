@@ -20,7 +20,7 @@ import type {
 } from '../lib/blogTypes.ts'
 import type { BlogEditorConfig, BlogHeader } from '../data/blogConfig.ts'
 import type { NotebookEditorConfig, NotebookHeader } from '../data/notebookConfig.ts'
-import type { NotebookImportResult, NotebookSummary, StoredNotebook } from '../lib/notebookResponses.ts'
+import type { NotebookImportResult, NotebookSavePayload, NotebookSaveResult, NotebookSummary, StoredNotebook } from '../lib/notebookResponses.ts'
 import type { BuilderConfig, ResumeEnvelope, ResumeSummary } from '../lib/resumeTypes.ts'
 import type { ResumeData, ResumeView, Structure } from '../lib/resumeValidation.ts'
 
@@ -297,7 +297,12 @@ export const api = createApi({
       query: ({ id, ...body }) => ({ url: `/api/notebooks/${id}/import`, method: 'POST', body }),
       invalidatesTags: (_r, _e, { id }) => ['Notebooks', 'NotebookHeaders', { type: 'Notebook', id }],
     }),
-    renameNotebook: build.mutation<StoredNotebook, { id: string; title: string; description: string; version: number }>({
+    createNotebook: build.mutation<StoredNotebook, { title?: string } | void>({
+      query: (body) => ({ url: '/api/notebooks/create', method: 'POST', body: body ?? {} }),
+      invalidatesTags: ['Notebooks'],
+    }),
+    // Metadata and, with `cells`, the cell edits; the answer carries the stored notebook and the report.
+    saveNotebook: build.mutation<NotebookSaveResult, { id: string } & NotebookSavePayload>({
       query: ({ id, ...body }) => ({ url: `/api/notebooks/${id}`, method: 'PUT', body }),
       invalidatesTags: (_r, _e, { id }) => ['Notebooks', 'NotebookHeaders', { type: 'Notebook', id }],
     }),
@@ -428,7 +433,8 @@ export const {
   useGetNotebookQuery,
   useImportNotebookMutation,
   useReplaceNotebookMutation,
-  useRenameNotebookMutation,
+  useCreateNotebookMutation,
+  useSaveNotebookMutation,
   useDeleteNotebookMutation,
   usePublishNotebookMutation,
   useUnpublishNotebookMutation,

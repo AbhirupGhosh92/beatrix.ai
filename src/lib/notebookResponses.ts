@@ -3,9 +3,9 @@
 // in the admin-only `authorEmail` of a summary.
 import type { NotebookHeader } from '../data/notebookConfig.ts'
 import { parseStoredNotebook } from './nbformat.ts'
-import type { ImportReport, NbNotebook } from './nbformat.ts'
+import type { ImportReport, NbCellEdit, NbNotebook } from './nbformat.ts'
 
-export type { ImportReport, NbNotebook }
+export type { ImportReport, NbCellEdit, NbNotebook }
 
 export type NotebookStatus = 'draft' | 'published'
 
@@ -38,6 +38,17 @@ export interface StoredNotebook extends NotebookSummary {
 export interface NotebookImportResult {
   notebook: StoredNotebook
   report: ImportReport
+}
+
+/** Answer of a save: the stored notebook and the report of the cell edits (zeros for a metadata-only save). */
+export type NotebookSaveResult = NotebookImportResult
+
+/** Body of `PUT /api/notebooks/[id]`; `cells` is absent for a metadata-only save. */
+export interface NotebookSavePayload {
+  version: number
+  title?: string
+  description?: string
+  cells?: NbCellEdit[]
 }
 
 /** What the public page reads: header fields plus the published snapshot. */

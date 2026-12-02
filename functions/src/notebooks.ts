@@ -3,7 +3,7 @@ import { FieldValue, type DocumentReference } from "firebase-admin/firestore";
 import { requireSession } from "./auth";
 import { blogBucket, db } from "./firebase";
 import { ApiError } from "./http";
-import { charCount, parseStoredNotebook, sanitizeNotebook, utf8Length, type ImportReport, type NbNotebook } from "./nbformat";
+import { applyEdits, blankNotebook, charCount, parseStoredNotebook, sanitizeNotebook, utf8Length, type ImportReport, type NbNotebook } from "./nbformat";
 import { readNotebookConfig, type NotebookConfig } from "./notebookValidation";
 import type { Role } from "./policy";
 
@@ -35,7 +35,13 @@ import type { Role } from "./policy";
  *             Markdown heading, else "Untitled notebook"); with id = replace the draft content of the
  *             caller's own notebook (`version` REQUIRED, mismatch -> 409, title and description kept,
  *             published.json untouched). The notebook is sanitised here (sanitizeNotebook).
- * nbRename    { id, title, description, version }     -> { notebook: Stored } metadata only
+ * nbCreate    { title? }                              -> { notebook: Stored } a blank notebook (one empty code
+ *             cell; title or "Untitled notebook"; same per-author cap as nbImport).
+ * nbSave      { id, version, title?, description?, cells? } -> { notebook: Stored, report }
+ *             author only (the admin cannot rewrite), `version` REQUIRED (400), mismatch -> 409. Without
+ *             `cells` a metadata-only save (any notebook, also legacy or unreadable); with `cells` (cell edits
+ *             as applyEdits takes them) the draft's cells are replaced, stored outputs of known cell ids
+ *             kept; a legacy or unreadable draft is a 409 "Import a .ipynb file first.". Replaces nbRename.
  * nbDelete    { id }                                  -> { success: true } (both objects and the doc)
  * nbPublish   { id, description? }                    -> { notebook: Stored } copies the SAVED draft
  *             to published.json; the public title and description are frozen at that moment.
@@ -278,6 +284,50 @@ export function createNotebookActions(deps: Deps): Record<string, (body: Body) =
     return { ...result, bytes };
   }
 
+  async function checkCap(email: string, config: NotebookConfig, verb: "import" | "create") {
+    const count = (await io.db().collection(COLLECTION).where("authorEmail", "==", email).count().get()).data().count;
+    if (count >= config.maxNotebooksPerAuthor) {
+      throw new ApiError(
+        409,
+        `You can keep at most ${config.maxNotebooksPerAuthor} notebooks. Delete one to ${verb} another.`,
+      );
+    }
+  }
+
+  async function nbCreate(body: Body) {
+    const { email, role, config } = await authorize(body);
+    const title = checkNotebookTitle(
+      body.title === undefined || body.title === null || body.title === "" ? UNTITLED : body.title,
+      config,
+    );
+    await checkCap(email, config, "create");
+    const notebook = blankNotebook();
+    const bytes = utf8Length(JSON.stringify(notebook));
+    const now = new Date().toISOString();
+    const id = randomUUID();
+    const doc: StoredNotebookDoc = {
+      authorEmail: email,
+      title,
+      description: "",
+      status: "draft",
+      version: 1,
+      createdAt: now,
+      updatedAt: now,
+      publishedAt: null,
+      cellCount: notebook.cells.length,
+      bytes,
+      storedFormat: FORMAT,
+    };
+    await io.writeObject(draftPath(id), JSON.stringify(notebook));
+    try {
+      await ref(id).create(doc);
+    } catch (err) {
+      await io.deleteObject(draftPath(id));
+      throw err;
+    }
+    return stored(id, doc, notebook, role);
+  }
+
   async function nbImport(body: Body) {
     const { email, role, config } = await authorize(body);
     const { notebook, report, bytes } = sanitize(body.notebook, config);
@@ -290,13 +340,7 @@ export function createNotebookActions(deps: Deps): Record<string, (body: Body) =
       } else {
         title = checkNotebookTitle(cutChars(firstHeading(notebook) || UNTITLED, config.maxTitleLength), config);
       }
-      const count = (await io.db().collection(COLLECTION).where("authorEmail", "==", email).count().get()).data().count;
-      if (count >= config.maxNotebooksPerAuthor) {
-        throw new ApiError(
-          409,
-          `You can keep at most ${config.maxNotebooksPerAuthor} notebooks. Delete one to import another.`,
-        );
-      }
+      await checkCap(email, config, "import");
       const id = randomUUID();
       const doc: StoredNotebookDoc = {
         authorEmail: email,
@@ -355,31 +399,69 @@ export function createNotebookActions(deps: Deps): Record<string, (body: Body) =
     return { ...stored(id, next, notebook, role), report };
   }
 
-  async function nbRename(body: Body) {
+  async function nbSave(body: Body) {
     const { email, role, config } = await authorize(body);
     const id = notebookId(body.id);
-    const title = checkNotebookTitle(body.title, config);
-    const description = checkNotebookDescription(body.description, config);
+    const title = body.title !== undefined && body.title !== null ? checkNotebookTitle(body.title, config) : undefined;
+    const description =
+      body.description !== undefined && body.description !== null
+        ? checkNotebookDescription(body.description, config)
+        : undefined;
     if (typeof body.version !== "number" || !Number.isInteger(body.version)) {
       throw new ApiError(400, "The notebook version is required.");
     }
     const expected = body.version;
+    const withCells = body.cells !== undefined && body.cells !== null;
+    let previous: StoredNotebookDoc | undefined;
+    let result: { notebook: NbNotebook; report: ImportReport; bytes: number } | undefined;
     const next = await io.db().runTransaction(async (tx) => {
       const r: DocumentReference = ref(id);
       const snap = await tx.get(r);
+      // Only the author writes: the admin may read and delete any notebook, not rewrite it.
       const current = visible(snap.exists ? (snap.data() as StoredNotebookDoc) : undefined, email, role, false);
       if (current.version !== expected) throw new ApiError(409, "This notebook changed elsewhere. Reload to continue.");
       const updated: StoredNotebookDoc = {
-        ...current, // content, status and the published snapshot stay as they are
-        title,
-        description,
+        ...current, // status and the published snapshot fields stay as they are
         version: current.version + 1,
         updatedAt: new Date().toISOString(),
       };
+      if (title !== undefined) updated.title = title;
+      if (description !== undefined) updated.description = description;
+      result = undefined;
+      if (withCells) {
+        const notReadable = new ApiError(409, "Import a .ipynb file first.");
+        if (isLegacy(current)) throw notReadable;
+        const draft = await readNotebook(draftPath(id));
+        if (!draft) throw notReadable;
+        try {
+          const applied = applyEdits(draft, body.cells, config);
+          result = { ...applied, bytes: utf8Length(JSON.stringify(applied.notebook)) };
+        } catch (err) {
+          throw new ApiError(400, err instanceof Error ? err.message : "The cells are not valid.");
+        }
+        updated.cellCount = result.notebook.cells.length;
+        updated.bytes = result.bytes;
+        updated.storedFormat = FORMAT;
+      }
+      previous = current;
       tx.set(r, updated);
       return updated;
     });
-    return stored(id, next, isLegacy(next) ? undefined : await readNotebook(draftPath(id)), role);
+    if (result) {
+      try {
+        await io.writeObject(draftPath(id), JSON.stringify(result.notebook));
+      } catch (err) {
+        // The version moved but the object did not: put the document back so the author can retry.
+        if (previous) await ref(id).set(previous).catch(() => undefined);
+        throw err;
+      }
+      return { ...stored(id, next, result.notebook, role), report: result.report };
+    }
+    const notebook = isLegacy(next) ? undefined : await readNotebook(draftPath(id));
+    return {
+      ...stored(id, next, notebook, role),
+      report: { cells: next.cellCount ?? 0, outputsKept: 0, outputsRemoved: 0, outputsCut: 0, imagesRemoved: 0, removedTypes: [] },
+    };
   }
 
   async function nbDelete(body: Body) {
@@ -476,5 +558,5 @@ export function createNotebookActions(deps: Deps): Record<string, (body: Body) =
     return { notebook: { ...headerOf(id, data, name), notebook } };
   }
 
-  return { nbList, nbGet, nbImport, nbRename, nbDelete, nbPublish, nbUnpublish, nbHeaders: () => nbHeaders(), nbPublicGet };
+  return { nbList, nbGet, nbImport, nbCreate, nbSave, nbDelete, nbPublish, nbUnpublish, nbHeaders: () => nbHeaders(), nbPublicGet };
 }

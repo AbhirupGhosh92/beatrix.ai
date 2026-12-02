@@ -288,7 +288,7 @@ await test('a corrupt published object is a public 404, not an exception', async
 await test('another author cannot publish, rename, replace or unpublish; admin cannot rewrite', async () => {
   for (const [name, body] of [
     ['nbPublish', { id: created.id }],
-    ['nbRename', { id: created.id, title: 'x', description: '', version: 1 }],
+    ['nbSave', { id: created.id, title: 'x', description: '', version: 1 }],
     ['nbImport', { id: created.id, notebook: raw(), version: 1 }],
     ['nbUnpublish', { id: created.id }],
   ]) {
@@ -300,16 +300,16 @@ await test('another author cannot publish, rename, replace or unpublish; admin c
 await test('rename keeps content, bumps the version, checks limits and conflicts', async () => {
   const before = objects.get(`notebooks/${created.id}/draft.json`)
   const cur = docs.get(`notebooks/${created.id}`).version
-  const r = (await call('nbRename', { id: created.id, title: 'Renamed', description: 'About it', version: cur })).notebook
+  const r = (await call('nbSave', { id: created.id, title: 'Renamed', description: 'About it', version: cur })).notebook
   assert.equal(r.title, 'Renamed')
   assert.equal(r.description, 'About it')
   assert.equal(r.version, cur + 1)
   assert.equal(objects.get(`notebooks/${created.id}/draft.json`), before)
   assert.equal(docs.get(`notebooks/${created.id}`).publishedTitle, 'Real notebook', 'public title stays frozen')
-  await rejects(call('nbRename', { id: created.id, title: 'Late', description: '', version: cur }), 409)
-  await rejects(call('nbRename', { id: created.id, title: ' ', description: '', version: cur + 1 }), 400, /Title/)
-  await rejects(call('nbRename', { id: created.id, title: 'T', description: 'd'.repeat(2000), version: cur + 1 }), 400)
-  await rejects(call('nbRename', { id: created.id, title: 'T', description: '' }), 400, /version/)
+  await rejects(call('nbSave', { id: created.id, title: 'Late', description: '', version: cur }), 409)
+  await rejects(call('nbSave', { id: created.id, title: ' ', description: '', version: cur + 1 }), 400, /Title/)
+  await rejects(call('nbSave', { id: created.id, title: 'T', description: 'd'.repeat(2000), version: cur + 1 }), 400)
+  await rejects(call('nbSave', { id: created.id, title: 'T', description: '' }), 400, /version/)
 })
 
 await test('replace needs a version, conflicts are 409, title and description stay, published.json is untouched', async () => {

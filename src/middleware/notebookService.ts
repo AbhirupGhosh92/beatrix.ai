@@ -124,18 +124,52 @@ export async function replaceNotebook(
   )
 }
 
-export async function renameNotebook(
+/** A blank notebook for the caller; only the optional title is forwarded. */
+export async function createNotebook(cookie: string, input: { title?: unknown }): Promise<StoredNotebook> {
+  return unwrapNotebook(await call<unknown>('nbCreate', cookie, { title: input.title }))
+}
+
+/** Extra room for the JSON envelope and the title, description and version around the cells of a save. */
+const SAVE_SLACK = 64 * 1024
+
+/**
+ * Reads a save body ({ version, title?, description?, cells? }). The declared Content-Length is checked
+ * before the body is read, against maxNotebookBytes plus 64 KB.
+ */
+export async function readSaveBody(request: NextRequest): Promise<Record<string, unknown>> {
+  const max = (await getNotebookConfig()).maxNotebookBytes
+  const tooLarge = () =>
+    new CloudFunctionError(413, `The notebook is over the limit of ${max} bytes (maxNotebookBytes). Shorten the cells and save again.`)
+  const declared = Number(request.headers.get('content-length'))
+  if (Number.isFinite(declared) && declared > max + SAVE_SLACK) throw tooLarge()
+  const text = await request.text()
+  if (Buffer.byteLength(text) > max + SAVE_SLACK) throw tooLarge()
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    throw new CloudFunctionError(400, 'The request is not valid JSON.')
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    throw new CloudFunctionError(400, 'The request is not valid.')
+  }
+  return parsed as Record<string, unknown>
+}
+
+/** Save: metadata and, with `cells`, the cell edits of the caller's own notebook (replaces rename). */
+export async function saveNotebook(
   cookie: string,
   id: string,
-  input: { title: unknown; description: unknown; version: unknown },
-): Promise<StoredNotebook> {
+  input: { version: unknown; title?: unknown; description?: unknown; cells?: unknown },
+): Promise<NotebookImportResult> {
   if (!PUBLIC_ID.test(id)) throw notFound()
-  return unwrapNotebook(
-    await call<unknown>('nbRename', cookie, {
+  return unwrapNotebookImport(
+    await call<unknown>('nbSave', cookie, {
       id,
+      version: input.version,
       title: input.title,
       description: input.description,
-      version: input.version,
+      cells: input.cells,
     }),
   )
 }
