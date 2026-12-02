@@ -2,8 +2,10 @@
 // Owned by the architect (the contract between the groups); never contains an author email except
 // in the admin-only `authorEmail` of a summary.
 import type { NotebookHeader } from '../data/notebookConfig.ts'
-import { parseStoredNotebook } from './notebookDoc.ts'
-import type { Notebook } from './notebookDoc.ts'
+import { parseStoredNotebook } from './nbformat.ts'
+import type { ImportReport, NbNotebook } from './nbformat.ts'
+
+export type { ImportReport, NbNotebook }
 
 export type NotebookStatus = 'draft' | 'published'
 
@@ -18,18 +20,20 @@ export interface NotebookSummary {
   createdAt: string
   updatedAt: string
   publishedAt: string | null
+  /** True for a notebook created by the first version's editor (no nbformat content); see design D8a. */
+  legacy?: boolean
   /** Only in the admin's all-authors view. */
   authorEmail?: string
 }
 
 /** The author's full notebook (`GET /api/notebooks/[id]`). */
 export interface StoredNotebook extends NotebookSummary {
-  notebook: Notebook
+  notebook: NbNotebook
 }
 
 /** What the public page reads: header fields plus the published snapshot. */
 export interface PublicNotebook extends NotebookHeader {
-  notebook: Notebook
+  notebook: NbNotebook
 }
 
 // The `blog` Cloud Function wraps its notebook answers ({ notebook }, { notebooks }, { headers }); the
@@ -56,6 +60,7 @@ function summaryOf(raw: Wrapped): NotebookSummary {
     updatedAt: raw.updatedAt as string,
     publishedAt: (raw.publishedAt as string | null) ?? null,
   }
+  if (raw.legacy === true) out.legacy = true
   if (typeof raw.authorEmail === 'string') out.authorEmail = raw.authorEmail
   return out
 }

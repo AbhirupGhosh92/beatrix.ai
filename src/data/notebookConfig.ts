@@ -16,6 +16,10 @@ export interface NotebookConfig {
   /** Decoded bytes of one image output. */
   maxImageBytes: number
   maxImagesPerCell: number
+  /** Bytes of an imported .ipynb file (the whole request path must stay under 10 MB). */
+  maxImportBytes: number
+  /** Outputs kept per code cell; the rest are replaced by one notice. */
+  maxOutputsPerCell: number
   maxTableRows: number
   maxTableColumns: number
   /** Characters of a notebook title. */
@@ -37,6 +41,8 @@ export const NOTEBOOK_LIMITS = {
   maxOutputTextBytes: { min: 100, max: 5_000_000 },
   maxImageBytes: { min: 1, max: 5_242_880 },
   maxImagesPerCell: { min: 0, max: 50 },
+  maxImportBytes: { min: 10_000, max: 8_000_000 },
+  maxOutputsPerCell: { min: 1, max: 1000 },
   maxTableRows: { min: 1, max: 5000 },
   maxTableColumns: { min: 1, max: 200 },
   maxTitleLength: { min: 1, max: 300 },
@@ -53,6 +59,8 @@ export interface NotebookEditorConfig {
   maxOutputTextBytes: number
   maxImageBytes: number
   maxImagesPerCell: number
+  maxImportBytes?: number
+  maxOutputsPerCell?: number
   maxTableRows: number
   maxTableColumns: number
   maxTitleLength: number
