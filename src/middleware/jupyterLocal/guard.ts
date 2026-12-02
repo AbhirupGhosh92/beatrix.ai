@@ -1,19 +1,21 @@
 // Checks shared by the JupyterLab hand-off routes (design D4), in this order: availability (403 on a
 // deployed site, before anything is read or requested), session with `notebook:write` and the notebook
 // feature on (`notebookGuard`), loopback Host, and for a POST a JSON content type and a same-origin
-// request. The notebook id is then checked by the service with the caller's cookie.
+// request; then the entered JupyterLab address, if the headers carry one. The notebook id is then checked by the service with the caller's cookie.
 import 'server-only'
 import { NextRequest, NextResponse } from 'next/server'
 import {
   HANDOFF_UNAVAILABLE_MESSAGE,
   isLoopbackHost,
   isSameOrigin,
+  JUPYTER_BASE_HEADER,
+  JUPYTER_TOKEN_HEADER,
   localHandoffAvailable,
 } from '../../lib/jupyterLocal.ts'
 import { getNotebookConfig } from '../notebookConfigService.ts'
 import { getNotebook, notebookGuard, replaceNotebook } from '../notebookService.ts'
 import { NO_STORE, failure } from '../routeHelpers.ts'
-import { JupyterError, readConnectionFileFromHome } from './client.ts'
+import { JupyterError, applyEnteredEndpoint, readConnectionFileFromHome } from './client.ts'
 import type { JupyterDeps } from './client.ts'
 
 const deny = (status: number, error: string) => NextResponse.json({ error }, { status, headers: NO_STORE })
@@ -40,7 +42,7 @@ export interface JupyterContext {
  */
 export async function jupyterRoute(
   request: NextRequest,
-  options: { post: boolean },
+  options: { post: boolean; /** The check route parses its own pasted address and ignores the headers. */ ignoreEndpoint?: boolean },
   handler: (ctx: JupyterContext) => Promise<unknown>,
 ): Promise<NextResponse> {
   try {
@@ -55,7 +57,15 @@ export async function jupyterRoute(
       }
       if (!isSameOrigin(request.headers.get('origin'), host)) return deny(403, 'Cross-origin requests are not allowed.')
     }
-    const body = await handler({ deps: depsFor(guard.cookie), request })
+    // The entered address is resolved last: after availability (403 before any header is read) and every other guard.
+    const deps = options.ignoreEndpoint
+      ? depsFor(guard.cookie)
+      : applyEnteredEndpoint(depsFor(guard.cookie), {
+          base: request.headers.get(JUPYTER_BASE_HEADER),
+          token: request.headers.get(JUPYTER_TOKEN_HEADER),
+          host,
+        })
+    const body = await handler({ deps, request })
     return NextResponse.json(body, { headers: NO_STORE })
   } catch (err) {
     if (err instanceof JupyterError) return deny(err.status, err.message)

@@ -7,6 +7,9 @@ import type { BaseQueryFn } from '@reduxjs/toolkit/query/react'
 import { isRole } from '../lib/access.ts'
 import type { Role } from '../lib/access.ts'
 import { getIdToken } from '../lib/firebase.ts'
+import { getJupyterEndpoint } from '../lib/jupyterEndpointStore.ts'
+import { JUPYTER_BASE_HEADER, JUPYTER_TOKEN_HEADER } from '../lib/jupyterLocal.ts'
+import type { JupyterSource } from '../lib/jupyterLocal.ts'
 import { clearUploadProgress, setUploadProgress } from '../lib/blogUploadProgress.ts'
 import type { ApplicationInput, ApplicationList, ApplicationSummary } from '../lib/applicationTypes.ts'
 import type {
@@ -39,6 +42,42 @@ export interface ApiRequest {
   admin?: boolean
 }
 
+/** The hand-off routes that use an owner-entered JupyterLab: the status route and the per-notebook routes (not `/check`). */
+const JUPYTER_ENDPOINT_URL = /^\/api\/notebooks\/(jupyter(\?.*)?$|[^/?]+\/jupyter\/)/
+
+/**
+ * The two endpoint headers, only for the hand-off URLs and read from the browser store at send time, never
+ * from an endpoint argument: the token therefore is not in Redux state, cache keys or devtools.
+ */
+function jupyterHeaders(url: string): Record<string, string> {
+  if (!JUPYTER_ENDPOINT_URL.test(url)) return {}
+  const endpoint = getJupyterEndpoint()
+  return endpoint ? { [JUPYTER_BASE_HEADER]: endpoint.base, [JUPYTER_TOKEN_HEADER]: endpoint.token } : {}
+}
+
+export type JupyterCheckResult = { ok: true; base: string } | { ok: false; message: string }
+
+/**
+ * Asks the site to verify a pasted JupyterLab address (`POST /api/notebooks/jupyter/check`). A plain function,
+ * NOT an RTK mutation: a mutation's argument is kept in the store, and this one carries the token. Errors come
+ * back as a message for the form (no snackbar); nothing is stored here.
+ */
+export async function checkJupyterAddress(address: string): Promise<JupyterCheckResult> {
+  try {
+    const res = await fetch('/api/notebooks/jupyter/check', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ address }),
+      cache: 'no-store',
+    })
+    const data = await res.json().catch(() => ({}))
+    if (res.ok && data?.ok === true && typeof data.base === 'string') return { ok: true, base: data.base }
+    return { ok: false, message: data?.error || `Request failed (${res.status}).` }
+  } catch {
+    return { ok: false, message: 'Could not reach the server. Check your connection and try again.' }
+  }
+}
+
 export const baseQuery: BaseQueryFn<ApiRequest, unknown, ApiError> = async ({ url, method = 'GET', body, admin }) => {
   try {
     const token = admin ? await getIdToken() : null
@@ -47,6 +86,7 @@ export const baseQuery: BaseQueryFn<ApiRequest, unknown, ApiError> = async ({ ur
       headers: {
         ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...jupyterHeaders(url),
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
       cache: 'no-store',
@@ -309,7 +349,7 @@ export const api = createApi({
     }),
     // Local JupyterLab hand-off (development only; the server answers 403 on a deployed site). Never carries
     // the Jupyter token. No success snackbars; status polls must be quiet in the notifications listener.
-    getJupyterStatus: build.query<{ available: boolean; running: boolean; url?: string }, void>({
+    getJupyterStatus: build.query<{ available: boolean; running: boolean; source?: JupyterSource | null; url?: string }, void>({
       query: () => ({ url: '/api/notebooks/jupyter' }),
       keepUnusedDataFor: 0,
     }),

@@ -70,10 +70,21 @@ export function isSafeNotebookFileName(name: string): boolean {
   return SAFE_FILE.test(name)
 }
 
-export interface JupyterConnection {
-  /** `http://localhost:<port>` or `http://127.0.0.1:<port>`, no path. */
+/** The two request headers that carry an owner-entered JupyterLab address (`jupyterlab-endpoint`, design D1). */
+export const JUPYTER_BASE_HEADER = 'x-jupyter-base'
+export const JUPYTER_TOKEN_HEADER = 'x-jupyter-token'
+
+/** Where the server talks to JupyterLab: the entered address or the launcher's connection file. */
+export interface JupyterTarget {
+  /** The Jupyter base: `http://localhost:<port>` (or 127.0.0.1, [::1]) plus an optional base path. */
   url: string
   token: string
+}
+
+/** Which source a status answer used: the address the owner entered, the launcher's file, or none. */
+export type JupyterSource = 'entered' | 'launcher'
+
+export interface JupyterConnection extends JupyterTarget {
   pid: number
   root: string
   startedAt: string
