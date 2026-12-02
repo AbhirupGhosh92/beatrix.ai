@@ -672,6 +672,87 @@ try {
           stub3.close()
         }
       }
+
+      // ---- a JupyterLab that answers only under its base path (the owner's /agentic_ai_practice) -----
+      {
+        const PREFIX = '/agentic_ai_practice'
+        const seen4 = []
+        const files4 = new Map()
+        const stub4 = http.createServer((req, res) => {
+          seen4.push(`${req.method} ${req.url}`)
+          const send = (status, body, headers = {}) => {
+            res.writeHead(status, { 'Content-Type': 'application/json', ...headers })
+            res.end(JSON.stringify(body))
+          }
+          const url = new URL(req.url, 'http://x')
+          // like Jupyter Server: anything outside the base path is redirected to it (or is a 404)
+          if (!url.pathname.startsWith(`${PREFIX}/`)) {
+            return url.pathname.startsWith('/api') ? send(302, {}, { Location: `${PREFIX}/` }) : send(404, {})
+          }
+          if (req.headers.authorization !== `token ${TOKEN2}`) return send(403, {})
+          const sub = url.pathname.slice(PREFIX.length)
+          if (sub === '/api/status') return send(200, { started: 'now' })
+          const m = /^\/api\/contents\/([^/]+)$/.exec(sub)
+          if (!m) return send(404, {})
+          const name = m[1]
+          if (req.method === 'GET') {
+            const f = files4.get(name)
+            if (!f) return send(404, {})
+            return send(200, { name, type: 'notebook', last_modified: f.last_modified, content: url.searchParams.get('content') === '0' ? null : f.content })
+          }
+          let body = ''
+          req.on('data', (c) => (body += c))
+          req.on('end', () => {
+            const parsed = JSON.parse(body)
+            const created = !files4.has(name)
+            files4.set(name, { content: parsed.content, last_modified: stamp() })
+            send(created ? 201 : 200, { name, type: 'notebook', last_modified: files4.get(name).last_modified, content: null })
+          })
+        })
+        await new Promise((resolve) => stub4.listen(0, '127.0.0.1', resolve))
+        const root4 = `http://127.0.0.1:${stub4.address().port}`
+        try {
+          putNotebook(ID, { version: 3, notebook: blankNotebook() })
+          // every shape of the owner's pasted URL yields the same base, and the check route accepts it
+          for (const tail of ['/lab', '/', '', '/lab/tree/a.ipynb', '/tree', '/notebooks/x.ipynb', '//']) {
+            const pasted = `${root4}${PREFIX}${tail}?token=${TOKEN2}`
+            assert.deepEqual(await core.checkAddress(depsFor(DEV), pasted, HOST), { ok: true, base: `${root4}${PREFIX}` }, tail)
+          }
+          const base4 = `${root4}${PREFIX}`
+          const e = withEntered(DEV, {}, base4, TOKEN2)
+          const FILE4 = `weekly-report__${ID}.ipynb`
+          const av = await core.jupyterAvailability(e)
+          assert.deepEqual(av, { available: true, running: true, source: 'entered', url: base4 })
+          const push = await core.pushNotebook(e, ID, false)
+          assert.equal(push.openUrl, `${base4}/lab/tree/${FILE4}`)
+          assert.ok(!push.openUrl.replace('://', '').includes('//'), 'double slash in the open URL')
+          assert.ok(files4.has(FILE4))
+          const st = await core.syncStatus(e, ID, push.lastModified)
+          assert.deepEqual(st, { running: true, exists: true, lastModified: push.lastModified, changed: false })
+          files4.set(FILE4, { content: { nbformat: 4, nbformat_minor: 5, metadata: {}, cells: [] }, last_modified: stamp() })
+          assert.equal((await core.syncStatus(e, ID, push.lastModified)).changed, true)
+          const pulled = await core.pullNotebook(e, ID, 3)
+          assert.equal(pulled.notebook.notebook.cells.length, 0)
+          for (const line of seen4) {
+            const urlPath = line.split(' ')[1]
+            assert.ok(urlPath.startsWith(`${PREFIX}/api/`), `request outside the base path: ${line}`)
+            assert.ok(!urlPath.includes('//'), `double slash in a request path: ${line}`)
+          }
+          ok('a JupyterLab answering only under its base path (/agentic_ai_practice): every pasted URL shape, check, status, push, openUrl and pull use the prefix with no double slash')
+
+          // without the base path in the address, the server's redirect is refused: a clear, token-free failure
+          const noBase = withEntered(DEV, {}, root4, TOKEN2)
+          const down = await core.jupyterAvailability(noBase)
+          assert.deepEqual(down, { available: true, running: false, source: 'entered', url: root4 })
+          const err = await rejects(core.syncStatus(noBase, ID, null), 503, /^Cannot reach the JupyterLab at http:\/\/127\.0\.0\.1:\d+$/)
+          noSecrets(err.message)
+          const c = await rejects(core.checkAddress(depsFor(DEV), `${root4}/lab?token=${TOKEN2}`, HOST), 503, /^Cannot reach the JupyterLab at /)
+          noSecrets(c.message)
+          ok('an address missing the base path: the redirect is refused (503 naming only the base, no token)')
+        } finally {
+          stub4.close()
+        }
+      }
     } finally {
       stub2.close()
       redirector.close()

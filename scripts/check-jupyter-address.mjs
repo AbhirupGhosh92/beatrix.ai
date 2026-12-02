@@ -38,6 +38,15 @@ const T = 'abcDEF0123-_.~xyz'
     [`https://localhost:9443/lab?token=${T}`, 'https://localhost:9443'],
     [`http://localhost/lab?token=${T}`, 'http://localhost'],
     [`http://localhost:9000/voila?token=${T}`, 'http://localhost:9000'],
+    // the owner's real base path (underscores), in every shape a pasted URL can have
+    [`http://localhost:9000/agentic_ai_practice/lab?token=${T}`, 'http://localhost:9000/agentic_ai_practice'],
+    [`http://localhost:9000/agentic_ai_practice/?token=${T}`, 'http://localhost:9000/agentic_ai_practice'],
+    [`http://localhost:9000/agentic_ai_practice?token=${T}`, 'http://localhost:9000/agentic_ai_practice'],
+    [`http://localhost:9000/agentic_ai_practice/lab/tree/a.ipynb?token=${T}`, 'http://localhost:9000/agentic_ai_practice'],
+    [`http://localhost:9000/agentic_ai_practice/tree/sub/dir?token=${T}`, 'http://localhost:9000/agentic_ai_practice'],
+    [`http://localhost:9000/agentic_ai_practice/notebooks/x.ipynb?token=${T}`, 'http://localhost:9000/agentic_ai_practice'],
+    [`http://localhost:9000/agentic_ai_practice//lab?token=${T}`, 'http://localhost:9000/agentic_ai_practice'],
+    [`http://localhost:9000/agentic_ai_practice//?token=${T}`, 'http://localhost:9000/agentic_ai_practice'],
     [`http://localhost:09000/doc/tree/x?token=${T}`, 'http://localhost:9000'],
   ]
   for (const [input, base] of accepted) {
