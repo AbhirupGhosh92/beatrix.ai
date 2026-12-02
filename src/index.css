@@ -28,3 +28,6 @@
 @import "./styles/effects/reveal.css";
 @import "./styles/effects/reduced-motion.css";
 @import "./styles/vendor/json-view.css";
+@import "./styles/components/notebook-content.css";
+@import "./styles/components/notebook-import.css";
+@import "./styles/components/notebook-jupyter.css";

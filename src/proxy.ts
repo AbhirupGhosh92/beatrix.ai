@@ -3,8 +3,9 @@
 // routes check permissions again next to the data; this is the first line, not the only one.
 import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
-import { can, featureItemId, isBlogRoute, isFeatureEnabled, requiredPermission } from './lib/access.ts'
+import { can, featureItemId, isBlogRoute, isFeatureEnabled, isNotebookRoute, requiredPermission } from './lib/access.ts'
 import { getBlogConfig } from './middleware/blogConfigService.ts'
+import { getNotebookConfig } from './middleware/notebookConfigService.ts'
 import { getProfile } from './middleware/profileService.ts'
 import { SESSION_COOKIE, verifySession } from './middleware/sessionService.ts'
 import type { Session } from './middleware/sessionService.ts'
@@ -51,6 +52,14 @@ export async function proxy(request: NextRequest) {
 
   // The blog is switched by its own config, not by a menu item: 404 for every role while it is off.
   if (blogConfig && !blogConfig.enabled) {
+    return isApi
+      ? NextResponse.json({ error: 'Not found.' }, { status: 404, headers: NO_STORE })
+      : NextResponse.rewrite(new URL('/_not-found', request.url), { status: 404 })
+  }
+
+  // The notebooks feature is switched by notebook-config.json: 404 for every role while it is off.
+  // getNotebookConfig() never throws and falls back to the example (enabled).
+  if (isNotebookRoute(pathname) && !(await getNotebookConfig()).enabled) {
     return isApi
       ? NextResponse.json({ error: 'Not found.' }, { status: 404, headers: NO_STORE })
       : NextResponse.rewrite(new URL('/_not-found', request.url), { status: 404 })

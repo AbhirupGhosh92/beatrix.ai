@@ -150,6 +150,8 @@ The deploy pipeline never destroys data (plans that delete or replace stateful r
 | `npm run typecheck` | `next typegen && tsc --noEmit` |
 | `npm run lint:fix` | `eslint . --fix` |
 | `npm run check:blog` | `npm run functions:build && node --experimental-strip-types --no-warnings scripts/check-blog-contract.mjs` |
+| `npm run jupyterlab` | `node scripts/jupyterlab/start.mjs` |
+| `npm run check:notebooks` | `npm run functions:build && node --experimental-strip-types --no-warnings scripts/check-nbformat.mjs && node --experimental-strip-types --no-warnings scripts/check-notebook-import.mjs && node --experimental-strip-types --no-warnings scripts/check-notebook-save.mjs && node --experimental-strip-types --no-warnings scripts/check-notebook-jupyter.mjs && node --experimental-strip-types --no-warnings scripts/check-jupyter-launcher.mjs && node --experimental-strip-types --no-warnings scripts/check-jupyter-integration.mjs && node --experimental-strip-types --no-warnings scripts/check-jupyter-address.mjs && node --experimental-strip-types --no-warnings scripts/check-jupyter-file-name.mjs && node --experimental-strip-types --no-warnings scripts/check-notebook-jupyter-ui.mjs && node --experimental-strip-types --no-warnings scripts/check-notebook-access.mjs && node --experimental-strip-types --no-warnings scripts/check-notebook-actions.mjs && node --experimental-strip-types --no-warnings scripts/check-notebook-render.mjs` |
 | `npm run check` | `npm run typecheck && npm run lint` |
 | `npm run clean` | `rm -rf .next out next-env.d.ts *.tsbuildinfo` |
 | `npm run functions:build` | `pnpm --prefix functions run build` |
@@ -217,6 +219,34 @@ src/
 │   │   │       └── route.ts
 │   │   ├── bookmarks/
 │   │   │   └── route.ts
+│   │   ├── notebook/
+│   │   │   └── headers/
+│   │   │       └── route.ts
+│   │   ├── notebooks/
+│   │   │   ├── route.ts
+│   │   │   ├── [id]/
+│   │   │   │   ├── route.ts
+│   │   │   │   ├── export/
+│   │   │   │   │   └── route.ts
+│   │   │   │   ├── import/
+│   │   │   │   │   └── route.ts
+│   │   │   │   ├── jupyter/
+│   │   │   │   │   ├── pull/
+│   │   │   │   │   │   └── route.ts
+│   │   │   │   │   ├── push/
+│   │   │   │   │   │   └── route.ts
+│   │   │   │   │   └── status/
+│   │   │   │   │       └── route.ts
+│   │   │   │   └── publish/
+│   │   │   │       └── route.ts
+│   │   │   ├── config/
+│   │   │   │   └── route.ts
+│   │   │   ├── create/
+│   │   │   │   └── route.ts
+│   │   │   └── jupyter/
+│   │   │       ├── route.ts
+│   │   │       └── check/
+│   │   │           └── route.ts
 │   │   ├── posts/
 │   │   │   └── [id]/
 │   │   │       ├── bookmark/
@@ -245,6 +275,12 @@ src/
 │   │   └── page.tsx
 │   ├── job-tracker/
 │   │   ├── layout.tsx
+│   │   └── page.tsx
+│   ├── notebook/
+│   │   ├── page.tsx
+│   │   └── [id]/
+│   │       └── page.tsx
+│   ├── notebooks/
 │   │   └── page.tsx
 │   ├── posts/
 │   │   └── [id]/
@@ -304,6 +340,20 @@ src/
 │   │   ├── RouteProgress.tsx
 │   │   ├── StoreProvider.tsx
 │   │   └── ThemeToggle.tsx
+│   ├── notebooks/
+│   │   ├── ImportPanel.tsx
+│   │   ├── JupyterEndpointForm.tsx
+│   │   ├── JupyterFileNameForm.tsx
+│   │   ├── JupyterPanel.tsx
+│   │   ├── NewNotebookDialog.tsx
+│   │   ├── NotebookContent.tsx
+│   │   ├── NotebookList.tsx
+│   │   ├── NotebooksPage.tsx
+│   │   ├── NotebookTextCell.tsx
+│   │   ├── NotebookView.tsx
+│   │   ├── OutputView.tsx
+│   │   ├── PublishPanel.tsx
+│   │   └── useJupyterSync.ts
 │   ├── resume/
 │   │   ├── AiPanel.tsx
 │   │   ├── AttachedApplications.tsx
@@ -351,6 +401,8 @@ src/
 │   ├── configFiles.ts
 │   ├── home-config.example.json
 │   ├── homeConfig.ts
+│   ├── notebook-config.example.json
+│   ├── notebookConfig.ts
 │   ├── profile.example.json
 │   ├── profile.ts
 │   ├── resume-config.example.json
@@ -376,7 +428,15 @@ src/
 │   ├── homeConfigSanitize.ts
 │   ├── jsonDefaults.ts
 │   ├── jsonTree.ts
+│   ├── jupyterAddress.ts
+│   ├── jupyterEndpointStore.ts
+│   ├── jupyterFileName.ts
+│   ├── jupyterLocal.ts
+│   ├── jupyterSyncDecision.ts
 │   ├── navigationProgress.ts
+│   ├── nbformat.ts
+│   ├── notebookConfigSanitize.ts
+│   ├── notebookResponses.ts
 │   ├── readerPrefs.ts
 │   ├── readTime.ts
 │   ├── resumeConfigSanitize.ts
@@ -403,6 +463,8 @@ src/
 │   ├── cloudFunctions.ts
 │   ├── configService.ts
 │   ├── homeConfigService.ts
+│   ├── notebookConfigService.ts
+│   ├── notebookService.ts
 │   ├── profileService.ts
 │   ├── releaseService.ts
 │   ├── resumeAdminService.ts
@@ -410,7 +472,10 @@ src/
 │   ├── resumeService.ts
 │   ├── routeHelpers.ts
 │   ├── sessionService.ts
-│   └── userService.ts
+│   ├── userService.ts
+│   └── jupyterLocal/
+│       ├── client.ts
+│       └── guard.ts
 ├── store/
 │   ├── api.ts
 │   ├── hooks.ts
@@ -434,6 +499,9 @@ src/
     │   ├── google-signin.css
     │   ├── landing.css
     │   ├── navigation.css
+    │   ├── notebook-content.css
+    │   ├── notebook-import.css
+    │   ├── notebook-jupyter.css
     │   ├── release-notes.css
     │   ├── rich-editor.css
     │   ├── skills-tabs.css

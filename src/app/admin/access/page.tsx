@@ -11,6 +11,11 @@ import type { AccessAction } from '../../../store/api.ts'
 import OrphanedResumes from '../../../components/admin/OrphanedResumes.tsx'
 import { ErrorState, SkeletonRows } from '../../../components/ui/Skeleton.tsx'
 
+const ROLE_LABELS: Partial<Record<Role, string>> = { 'notebook-creator': 'Notebook creator' }
+const ROLE_HINTS: Partial<Record<Role, string>> = {
+  'notebook-creator': 'Can write notebooks and run code on the machine that hosts a local run of the site.',
+}
+
 const formatDate = (iso: string | null) => (iso ? new Date(iso).toLocaleString() : '-')
 
 export default function AccessPage() {
@@ -60,7 +65,7 @@ export default function AccessPage() {
       <div className="flex flex-col gap-4 surface p-4 rounded-xl shadow-sm md:flex-row md:items-center md:justify-between">
         <div>
           <h2 className="heading-display text-lg font-bold text-brand">Access</h2>
-          <p className="text-meta">New sign-ins join as readers. Admins can manage the CMS and this page.</p>
+          <p className="text-meta">New sign-ins join as readers. Admins can manage the CMS and this page. Notebook creators can also run code locally.</p>
         </div>
         <form onSubmit={handleAdd} className="flex flex-wrap items-center gap-2">
           <input
@@ -140,10 +145,11 @@ export default function AccessPage() {
                     >
                       {ROLES.map((r) => (
                         <option key={r} value={r}>
-                          {r}
+                          {ROLE_LABELS[r] ?? r}
                         </option>
                       ))}
                     </select>
+                    {ROLE_HINTS[user.role] && <div className="text-meta mt-1 max-w-48">{ROLE_HINTS[user.role]}</div>}
                   </td>
                   <td>
                     <span className={`badge ${user.allowed ? 'badge-success' : 'badge-error'}`}>

@@ -1,0 +1,64 @@
+/* Read-only notebook cells and outputs (OpenSpec change notebooks). Theme tokens only. */
+.notebook-cell {
+  min-width: 0;
+}
+
+.notebook-text {
+  max-width: 100%;
+}
+
+.notebook-source,
+.notebook-output {
+  @apply rounded-box border border-base-300 p-3 text-sm;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow-x: auto;
+}
+
+.notebook-source {
+  @apply bg-base-200;
+}
+
+.notebook-output {
+  @apply bg-base-100;
+}
+
+.notebook-output[data-stream='stderr'],
+.notebook-error {
+  border-color: var(--color-error);
+  color: var(--color-error);
+}
+
+.notebook-notice {
+  color: color-mix(in oklab, var(--color-base-content) 60%, transparent);
+  font-style: italic;
+  border-style: dashed;
+  background: transparent;
+}
+
+.notebook-raw {
+  @apply bg-base-200;
+}
+
+.notebook-table-wrap {
+  overflow-x: auto;
+}
+
+.notebook-table {
+  @apply w-full border-collapse text-sm;
+}
+
+.notebook-table th,
+.notebook-table td {
+  @apply border border-base-300 px-2 py-1 text-left;
+}
+
+.notebook-table th {
+  @apply bg-base-200;
+}
+
+.notebook-image {
+  max-width: 100%;
+  height: auto;
+}

@@ -1,0 +1,14 @@
+{
+  "enabled": true,
+  "maxNotebooksPerAuthor": 100,
+  "maxCellsPerNotebook": 200,
+  "maxNotebookBytes": 8000000,
+  "maxCellSourceLength": 50000,
+  "maxOutputTextBytes": 200000,
+  "maxImageBytes": 1000000,
+  "maxImagesPerCell": 10,
+  "maxImportBytes": 5000000,
+  "maxOutputsPerCell": 100,
+  "maxTitleLength": 120,
+  "maxDescriptionLength": 200
+}

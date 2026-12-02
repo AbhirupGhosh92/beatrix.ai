@@ -41,6 +41,23 @@ interface EndpointMeta {
 type Arg = Record<string, unknown> | string | undefined
 type Result = Record<string, unknown> | undefined
 
+/** " 3 outputs removed (HTML, JavaScript)." from an import answer's report; empty when nothing was lost. */
+function reportSummary(result: Result): string {
+  const report = result?.report as Record<string, unknown> | undefined
+  if (!report) return ''
+  const count = (key: string) => (typeof report[key] === 'number' ? (report[key] as number) : 0)
+  const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`
+  const parts: string[] = []
+  const removed = count('outputsRemoved')
+  if (removed > 0) {
+    const types = Array.isArray(report.removedTypes) ? (report.removedTypes as unknown[]).filter((t) => typeof t === 'string') : []
+    parts.push(`${plural(removed, 'output')} removed${types.length ? ` (${types.join(', ')})` : ''}`)
+  }
+  if (count('outputsCut') > 0) parts.push(`${plural(count('outputsCut'), 'output')} cut to the size limit`)
+  if (count('imagesRemoved') > 0) parts.push(`${plural(count('imagesRemoved'), 'image')} removed`)
+  return parts.length ? ` ${parts.join('; ')}.` : ''
+}
+
 /** Success messages for every mutation; return null to stay silent (autosave). */
 const SUCCESS: Record<string, (arg: Arg, result: Result) => string | null> = {
   signIn: () => 'Signed in.',
@@ -52,6 +69,13 @@ const SUCCESS: Record<string, (arg: Arg, result: Result) => string | null> = {
     typeof arg === 'object' && arg?.id ? (arg.status === 'published' ? 'Post saved and published.' : 'Draft saved.') : 'Post created.',
   deleteBlogPost: () => 'Post deleted.',
   uploadBlogImage: () => 'Image uploaded.',
+  importNotebook: (_arg, result) => `Notebook imported.${reportSummary(result)}`,
+  replaceNotebook: (_arg, result) => `Notebook replaced by the new file.${reportSummary(result)}`,
+  createNotebook: () => 'Notebook created.',
+  saveNotebook: (_arg, result) => `Notebook saved.${reportSummary(result)}`,
+  deleteNotebook: () => 'Notebook deleted.',
+  publishNotebook: () => 'Notebook published.',
+  unpublishNotebook: () => 'Notebook unpublished.',
   addComment: () => 'Comment posted.',
   removeComment: () => 'Comment removed.',
   createApplication: () => 'Application added.',
@@ -70,7 +94,7 @@ const SUCCESS: Record<string, (arg: Arg, result: Result) => string | null> = {
 }
 
 /** Queries whose failure is part of normal operation: no snackbar. */
-const QUIET_QUERIES = new Set(['getSessionRole'])
+const QUIET_QUERIES = new Set(['getSessionRole', 'getJupyterStatus', 'getJupyterSyncStatus'])
 
 export const notificationListener = createListenerMiddleware()
 

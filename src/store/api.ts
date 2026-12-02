@@ -7,6 +7,9 @@ import type { BaseQueryFn } from '@reduxjs/toolkit/query/react'
 import { isRole } from '../lib/access.ts'
 import type { Role } from '../lib/access.ts'
 import { getIdToken } from '../lib/firebase.ts'
+import { getJupyterEndpoint } from '../lib/jupyterEndpointStore.ts'
+import { JUPYTER_BASE_HEADER, JUPYTER_TOKEN_HEADER } from '../lib/jupyterLocal.ts'
+import type { JupyterSource } from '../lib/jupyterLocal.ts'
 import { clearUploadProgress, setUploadProgress } from '../lib/blogUploadProgress.ts'
 import type { ApplicationInput, ApplicationList, ApplicationSummary } from '../lib/applicationTypes.ts'
 import type {
@@ -19,6 +22,9 @@ import type {
   PostEngagement,
 } from '../lib/blogTypes.ts'
 import type { BlogEditorConfig, BlogHeader } from '../data/blogConfig.ts'
+import type { NotebookEditorConfig, NotebookHeader } from '../data/notebookConfig.ts'
+import type { ImportReport } from '../lib/nbformat.ts'
+import type { NotebookImportResult, NotebookSavePayload, NotebookSaveResult, NotebookSummary, StoredNotebook } from '../lib/notebookResponses.ts'
 import type { BuilderConfig, ResumeEnvelope, ResumeSummary } from '../lib/resumeTypes.ts'
 import type { ResumeData, ResumeView, Structure } from '../lib/resumeValidation.ts'
 
@@ -36,6 +42,42 @@ export interface ApiRequest {
   admin?: boolean
 }
 
+/** The hand-off routes that use an owner-entered JupyterLab: the status route and the per-notebook routes (not `/check`). */
+const JUPYTER_ENDPOINT_URL = /^\/api\/notebooks\/(jupyter(\?.*)?$|[^/?]+\/jupyter\/)/
+
+/**
+ * The two endpoint headers, only for the hand-off URLs and read from the browser store at send time, never
+ * from an endpoint argument: the token therefore is not in Redux state, cache keys or devtools.
+ */
+function jupyterHeaders(url: string): Record<string, string> {
+  if (!JUPYTER_ENDPOINT_URL.test(url)) return {}
+  const endpoint = getJupyterEndpoint()
+  return endpoint ? { [JUPYTER_BASE_HEADER]: endpoint.base, [JUPYTER_TOKEN_HEADER]: endpoint.token } : {}
+}
+
+export type JupyterCheckResult = { ok: true; base: string } | { ok: false; message: string }
+
+/**
+ * Asks the site to verify a pasted JupyterLab address (`POST /api/notebooks/jupyter/check`). A plain function,
+ * NOT an RTK mutation: a mutation's argument is kept in the store, and this one carries the token. Errors come
+ * back as a message for the form (no snackbar); nothing is stored here.
+ */
+export async function checkJupyterAddress(address: string): Promise<JupyterCheckResult> {
+  try {
+    const res = await fetch('/api/notebooks/jupyter/check', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ address }),
+      cache: 'no-store',
+    })
+    const data = await res.json().catch(() => ({}))
+    if (res.ok && data?.ok === true && typeof data.base === 'string') return { ok: true, base: data.base }
+    return { ok: false, message: data?.error || `Request failed (${res.status}).` }
+  } catch {
+    return { ok: false, message: 'Could not reach the server. Check your connection and try again.' }
+  }
+}
+
 export const baseQuery: BaseQueryFn<ApiRequest, unknown, ApiError> = async ({ url, method = 'GET', body, admin }) => {
   try {
     const token = admin ? await getIdToken() : null
@@ -44,6 +86,7 @@ export const baseQuery: BaseQueryFn<ApiRequest, unknown, ApiError> = async ({ ur
       headers: {
         ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...jupyterHeaders(url),
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
       cache: 'no-store',
@@ -115,7 +158,7 @@ export interface SaveResumeArg {
 export const api = createApi({
   reducerPath: 'api',
   baseQuery,
-  tagTypes: ['Session', 'Resumes', 'Resume', 'ResumeConfig', 'Applications', 'Application', 'Users', 'Owners', 'CmsFiles', 'CmsFile', 'BlogPosts', 'BlogPost', 'BlogConfig', 'BlogHeaders', 'Engagement', 'Bookmarks'],
+  tagTypes: ['Session', 'Resumes', 'Resume', 'ResumeConfig', 'Applications', 'Application', 'Users', 'Owners', 'CmsFiles', 'CmsFile', 'BlogPosts', 'BlogPost', 'BlogConfig', 'BlogHeaders', 'Engagement', 'Bookmarks', 'Notebooks', 'Notebook', 'NotebookConfig', 'NotebookHeaders'],
   endpoints: (build) => ({
     // Session: null role when logged out (401 is the normal anonymous answer, not a failure).
     getSessionRole: build.query<Role | null, void>({
@@ -129,11 +172,11 @@ export const api = createApi({
     signIn: build.mutation<{ success?: boolean }, { idToken: string }>({
       query: (body) => ({ url: '/api/auth/session', method: 'POST', body }),
       // A new session must never see the previous user's cached data.
-      invalidatesTags: ['Session', 'Resumes', 'Resume', 'ResumeConfig', 'Applications', 'Application', 'BlogPosts', 'BlogPost', 'BlogConfig', 'Engagement', 'Bookmarks'],
+      invalidatesTags: ['Session', 'Resumes', 'Resume', 'ResumeConfig', 'Applications', 'Application', 'BlogPosts', 'BlogPost', 'BlogConfig', 'Engagement', 'Bookmarks', 'Notebooks', 'Notebook', 'NotebookConfig'],
     }),
     signOut: build.mutation<{ success?: boolean }, void>({
       query: () => ({ url: '/api/auth/session', method: 'DELETE' }),
-      invalidatesTags: ['Session', 'Resumes', 'Resume', 'ResumeConfig', 'Applications', 'Application', 'BlogPosts', 'BlogPost', 'BlogConfig', 'Engagement', 'Bookmarks'],
+      invalidatesTags: ['Session', 'Resumes', 'Resume', 'ResumeConfig', 'Applications', 'Application', 'BlogPosts', 'BlogPost', 'BlogConfig', 'Engagement', 'Bookmarks', 'Notebooks', 'Notebook', 'NotebookConfig'],
     }),
 
     // Blog: the author's own posts (the public home headers are the one public read).
@@ -271,6 +314,84 @@ export const api = createApi({
       providesTags: ['BlogHeaders'],
     }),
 
+    // Notebooks: the author's own notebooks (the public headers are the one public read).
+    getNotebookConfig: build.query<NotebookEditorConfig, void>({
+      query: () => ({ url: '/api/notebooks/config' }),
+      providesTags: ['NotebookConfig'],
+    }),
+    listNotebooks: build.query<{ notebooks: NotebookSummary[]; canSeeAll: boolean }, { all: boolean }>({
+      query: ({ all }) => ({ url: all ? '/api/notebooks?scope=all' : '/api/notebooks' }),
+      providesTags: ['Notebooks'],
+    }),
+    getNotebook: build.query<StoredNotebook, string>({
+      query: (id) => ({ url: `/api/notebooks/${id}` }),
+      providesTags: (_r, _e, id) => [{ type: 'Notebook', id }],
+      // The workspace holds the working copy; a cached older version must never reopen as the notebook.
+      keepUnusedDataFor: 0,
+    }),
+    // The parsed .ipynb is sent as `notebook` (the function sanitises it again); the answer carries the report.
+    importNotebook: build.mutation<NotebookImportResult, { title?: string; notebook: unknown }>({
+      query: (body) => ({ url: '/api/notebooks', method: 'POST', body }),
+      invalidatesTags: ['Notebooks'],
+    }),
+    replaceNotebook: build.mutation<NotebookImportResult, { id: string; notebook: unknown; version: number }>({
+      query: ({ id, ...body }) => ({ url: `/api/notebooks/${id}/import`, method: 'POST', body }),
+      invalidatesTags: (_r, _e, { id }) => ['Notebooks', 'NotebookHeaders', { type: 'Notebook', id }],
+    }),
+    createNotebook: build.mutation<StoredNotebook, { title?: string } | void>({
+      query: (body) => ({ url: '/api/notebooks/create', method: 'POST', body: body ?? {} }),
+      invalidatesTags: ['Notebooks'],
+    }),
+    // Metadata and, with `cells`, the cell edits; the answer carries the stored notebook and the report.
+    saveNotebook: build.mutation<NotebookSaveResult, { id: string } & NotebookSavePayload>({
+      query: ({ id, ...body }) => ({ url: `/api/notebooks/${id}`, method: 'PUT', body }),
+      invalidatesTags: (_r, _e, { id }) => ['Notebooks', 'NotebookHeaders', { type: 'Notebook', id }],
+    }),
+    // Local JupyterLab hand-off (development only; the server answers 403 on a deployed site). Never carries
+    // the Jupyter token. No success snackbars; status polls must be quiet in the notifications listener.
+    getJupyterStatus: build.query<{ available: boolean; running: boolean; source?: JupyterSource | null; url?: string }, void>({
+      query: () => ({ url: '/api/notebooks/jupyter' }),
+      keepUnusedDataFor: 0,
+    }),
+    getJupyterSyncStatus: build.query<
+      { running: boolean; exists: boolean; lastModified: string | null; changed: boolean },
+      { id: string; since?: string | null }
+    >({
+      query: ({ id, since }) => ({
+        url: `/api/notebooks/${id}/jupyter/status${since ? `?since=${encodeURIComponent(since)}` : ''}`,
+      }),
+      keepUnusedDataFor: 0,
+    }),
+    pushToJupyter: build.mutation<
+      { file: string; openUrl: string; lastModified: string },
+      { id: string; force?: boolean }
+    >({
+      query: ({ id, force }) => ({ url: `/api/notebooks/${id}/jupyter/push`, method: 'POST', body: { force: force === true } }),
+    }),
+    pullFromJupyter: build.mutation<
+      { notebook: StoredNotebook; report: ImportReport; lastModified: string },
+      { id: string; baseVersion: number }
+    >({
+      query: ({ id, baseVersion }) => ({ url: `/api/notebooks/${id}/jupyter/pull`, method: 'POST', body: { baseVersion } }),
+      invalidatesTags: (_r, _e, { id }) => ['Notebooks', 'NotebookHeaders', { type: 'Notebook', id }],
+    }),
+    deleteNotebook: build.mutation<{ success: boolean }, string>({
+      query: (id) => ({ url: `/api/notebooks/${id}`, method: 'DELETE' }),
+      invalidatesTags: ['Notebooks', 'NotebookHeaders'],
+    }),
+    publishNotebook: build.mutation<StoredNotebook, { id: string; description?: string }>({
+      query: ({ id, description }) => ({ url: `/api/notebooks/${id}/publish`, method: 'POST', body: { description } }),
+      invalidatesTags: ['Notebooks', 'NotebookHeaders'],
+    }),
+    unpublishNotebook: build.mutation<StoredNotebook, string>({
+      query: (id) => ({ url: `/api/notebooks/${id}/publish`, method: 'DELETE' }),
+      invalidatesTags: ['Notebooks', 'NotebookHeaders'],
+    }),
+    getNotebookHeaders: build.query<NotebookHeader[], void>({
+      query: () => ({ url: '/api/notebook/headers' }),
+      providesTags: ['NotebookHeaders'],
+    }),
+
     // Resume builder.
     getResumeConfig: build.query<BuilderConfig, void>({
       query: () => ({ url: '/api/resumes/config' }),
@@ -376,6 +497,21 @@ export const {
   useDeleteBlogPostMutation,
   useUploadBlogImageMutation,
   useGetBlogHeadersQuery,
+  useGetNotebookConfigQuery,
+  useListNotebooksQuery,
+  useGetNotebookQuery,
+  useImportNotebookMutation,
+  useReplaceNotebookMutation,
+  useCreateNotebookMutation,
+  useSaveNotebookMutation,
+  useDeleteNotebookMutation,
+  useGetJupyterStatusQuery,
+  useGetJupyterSyncStatusQuery,
+  usePushToJupyterMutation,
+  usePullFromJupyterMutation,
+  usePublishNotebookMutation,
+  useUnpublishNotebookMutation,
+  useGetNotebookHeadersQuery,
   useGetPostEngagementQuery,
   useLazyGetOlderCommentsQuery,
   useToggleLikeMutation,
@@ -406,3 +542,6 @@ export const {
   useTailorResumeMutation,
   useSkillMatchMutation,
 } = api
+
+/** URL of the `.ipynb` download of a notebook (a plain link or navigation, not an RTK Query call). */
+export const notebookExportUrl = (id: string): string => `/api/notebooks/${id}/export`
