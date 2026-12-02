@@ -3,7 +3,7 @@ import { FieldValue, type DocumentReference } from "firebase-admin/firestore";
 import { requireSession } from "./auth";
 import { blogBucket, db } from "./firebase";
 import { ApiError } from "./http";
-import { applyEdits, blankNotebook, charCount, parseStoredNotebook, sanitizeNotebook, utf8Length, type ImportReport, type NbNotebook } from "./nbformat";
+import { blankNotebook, charCount, parseStoredNotebook, sanitizeNotebook, utf8Length, type ImportReport, type NbNotebook } from "./nbformat";
 import { readNotebookConfig, type NotebookConfig } from "./notebookValidation";
 import type { Role } from "./policy";
 
@@ -37,11 +37,10 @@ import type { Role } from "./policy";
  *             published.json untouched). The notebook is sanitised here (sanitizeNotebook).
  * nbCreate    { title? }                              -> { notebook: Stored } a blank notebook (one empty code
  *             cell; title or "Untitled notebook"; same per-author cap as nbImport).
- * nbSave      { id, version, title?, description?, cells? } -> { notebook: Stored, report }
- *             author only (the admin cannot rewrite), `version` REQUIRED (400), mismatch -> 409. Without
- *             `cells` a metadata-only save (any notebook, also legacy or unreadable); with `cells` (cell edits
- *             as applyEdits takes them) the draft's cells are replaced, stored outputs of known cell ids
- *             kept; a legacy or unreadable draft is a 409 "Import a .ipynb file first.". Replaces nbRename.
+ * nbSave      { id, version, title?, description? } -> { notebook: Stored, report }
+ *             metadata-only save (title and description; any notebook, also legacy or unreadable). Author
+ *             only (the admin cannot rewrite), `version` REQUIRED (400), mismatch -> 409. A `cells` field is
+ *             refused (400): notebook content changes only through nbImport (JupyterLab sync or upload).
  * nbDelete    { id }                                  -> { success: true } (both objects and the doc)
  * nbPublish   { id, description? }                    -> { notebook: Stored } copies the SAVED draft
  *             to published.json; the public title and description are frozen at that moment.
@@ -411,9 +410,9 @@ export function createNotebookActions(deps: Deps): Record<string, (body: Body) =
       throw new ApiError(400, "The notebook version is required.");
     }
     const expected = body.version;
-    const withCells = body.cells !== undefined && body.cells !== null;
-    let previous: StoredNotebookDoc | undefined;
-    let result: { notebook: NbNotebook; report: ImportReport; bytes: number } | undefined;
+    if (body.cells !== undefined && body.cells !== null) {
+      throw new ApiError(400, "Notebook content changes only by importing a .ipynb file.");
+    }
     const next = await io.db().runTransaction(async (tx) => {
       const r: DocumentReference = ref(id);
       const snap = await tx.get(r);
@@ -427,36 +426,9 @@ export function createNotebookActions(deps: Deps): Record<string, (body: Body) =
       };
       if (title !== undefined) updated.title = title;
       if (description !== undefined) updated.description = description;
-      result = undefined;
-      if (withCells) {
-        const notReadable = new ApiError(409, "Import a .ipynb file first.");
-        if (isLegacy(current)) throw notReadable;
-        const draft = await readNotebook(draftPath(id));
-        if (!draft) throw notReadable;
-        try {
-          const applied = applyEdits(draft, body.cells, config);
-          result = { ...applied, bytes: utf8Length(JSON.stringify(applied.notebook)) };
-        } catch (err) {
-          throw new ApiError(400, err instanceof Error ? err.message : "The cells are not valid.");
-        }
-        updated.cellCount = result.notebook.cells.length;
-        updated.bytes = result.bytes;
-        updated.storedFormat = FORMAT;
-      }
-      previous = current;
       tx.set(r, updated);
       return updated;
     });
-    if (result) {
-      try {
-        await io.writeObject(draftPath(id), JSON.stringify(result.notebook));
-      } catch (err) {
-        // The version moved but the object did not: put the document back so the author can retry.
-        if (previous) await ref(id).set(previous).catch(() => undefined);
-        throw err;
-      }
-      return { ...stored(id, next, result.notebook, role), report: result.report };
-    }
     const notebook = isLegacy(next) ? undefined : await readNotebook(draftPath(id));
     return {
       ...stored(id, next, notebook, role),

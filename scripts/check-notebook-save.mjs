@@ -103,7 +103,6 @@ const B = 'bob@example.com|notebook-creator'
 const ADMIN = 'root@example.com|admin'
 const call = (name, body, cookie = A, config = {}) => actions[name]({ cookie, config, ...body })
 const draftOf = (id) => `notebooks/${id}/draft.json`
-const stored = (id) => JSON.parse(objects.get(draftOf(id)))
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
 
 // A notebook with outputs (and a notice output) to prove untouched cells stay byte-identical.
@@ -127,7 +126,6 @@ const raw = {
     { cell_type: 'code', metadata: {}, execution_count: 5, source: ['2+2'], outputs: [{ output_type: 'execute_result', data: { 'text/plain': ['4'] }, metadata: {}, execution_count: 5 }] },
   ],
 }
-const edit = (c, over = {}) => ({ id: c.id, cell_type: c.cell_type, source: c.source, ...over })
 
 // ---- create --------------------------------------------------------------------------------------
 let blank
@@ -158,111 +156,38 @@ await test('create takes a title, checks it and the per-author cap', async () =>
   await rejects(call('nbCreate', {}, 'x', {}), 401)
 })
 
-// ---- save with cells -----------------------------------------------------------------------------
+// ---- metadata-only save --------------------------------------------------------------------------
 let nb // an imported notebook with outputs
 await test('setup: import a notebook with outputs', async () => {
   nb = (await call('nbImport', { notebook: raw })).notebook
   assert.equal(nb.notebook.cells.length, 3)
 })
 
-await test('editing one cell keeps the other cells byte-identical, bumps the version, updates cellCount and bytes', async () => {
-  const before = stored(nb.id)
-  const [c0, c1, c2] = before.cells
-  const out = await call('nbSave', {
-    id: nb.id,
-    version: nb.version,
-    cells: [edit(c0), edit(c1, { source: 'print(2)' }), edit(c2)],
-  })
-  const after = stored(nb.id)
-  assert.equal(after.cells[1].source, 'print(2)')
-  assert.deepEqual(after.cells[1].outputs, c1.outputs, 'outputs of the edited code cell stay')
-  assert.equal(JSON.stringify(after.cells[0]), JSON.stringify(c0))
-  assert.equal(JSON.stringify(after.cells[2]), JSON.stringify(c2))
-  assert.equal(out.notebook.version, nb.version + 1)
-  const doc = docs.get(`notebooks/${nb.id}`)
-  assert.equal(doc.version, nb.version + 1)
-  assert.equal(doc.cellCount, 3)
-  assert.equal(doc.bytes, Buffer.byteLength(objects.get(draftOf(nb.id))))
-  assert.equal(doc.storedFormat, 'nbformat4')
-  assert.equal(out.report.cells, 3)
-  assert.equal(out.notebook.notebook.cells[1].source, 'print(2)')
-  nb = out.notebook
-})
-
-await test('new cell, reorder, delete', async () => {
-  const [c0, c1, c2] = stored(nb.id).cells
-  let r = await call('nbSave', {
-    id: nb.id,
-    version: nb.version,
-    cells: [edit(c2), { id: 'fresh', cell_type: 'code', source: 'x = 1' }, edit(c0), edit(c1)],
-  })
-  let after = stored(nb.id)
-  assert.deepEqual(after.cells.map((c) => c.id), [c2.id, 'fresh', c0.id, c1.id])
-  assert.deepEqual(after.cells[1].outputs, [])
-  assert.equal(JSON.stringify(after.cells[0]), JSON.stringify(c2))
-  assert.equal(r.notebook.cellCount, 4)
-  r = await call('nbSave', { id: nb.id, version: r.notebook.version, cells: [edit(c1)] })
-  after = stored(nb.id)
-  assert.equal(after.cells.length, 1)
-  assert.equal(docs.get(`notebooks/${nb.id}`).cellCount, 1)
-  nb = r.notebook
-})
-
-await test('outputs: [] clears a code cell, and an edit without outputs keeps them', async () => {
-  const [c1] = stored(nb.id).cells
-  assert.ok(c1.outputs.length > 0)
-  const r = await call('nbSave', { id: nb.id, version: nb.version, cells: [edit(c1, { outputs: [] })] })
-  const cleared = stored(nb.id).cells[0]
-  assert.deepEqual(cleared.outputs, [])
-  assert.equal(cleared.execution_count, null)
-  nb = r.notebook
-})
-
-await test('a save does not touch the published snapshot or the published fields', async () => {
-  const pub = (await call('nbPublish', { id: nb.id })).notebook
-  const snapshot = objects.get(`notebooks/${nb.id}/published.json`)
-  const frozen = { ...docs.get(`notebooks/${nb.id}`) }
-  const [c] = stored(nb.id).cells
-  const r = await call('nbSave', { id: nb.id, version: pub.version, title: 'Retitled', cells: [edit(c, { source: 'changed' })] })
-  assert.equal(objects.get(`notebooks/${nb.id}/published.json`), snapshot)
-  const doc = docs.get(`notebooks/${nb.id}`)
-  for (const k of ['publishedTitle', 'publishedDescription', 'publishedFormat', 'publishedAt', 'status']) {
-    assert.equal(doc[k], frozen[k], k)
-  }
-  assert.equal(doc.title, 'Retitled')
-  nb = r.notebook
-})
-
-// ---- conflicts, ownership, validation ------------------------------------------------------------
-await test('version mismatch is 409, missing version is 400, a stale save stores nothing', async () => {
-  const before = objects.get(draftOf(nb.id))
-  const [c] = stored(nb.id).cells
-  await rejects(call('nbSave', { id: nb.id, version: nb.version - 1, cells: [edit(c, { source: 'late' })] }), 409, /changed elsewhere/)
-  await rejects(call('nbSave', { id: nb.id, cells: [edit(c)] }), 400, /version/)
-  await rejects(call('nbSave', { id: nb.id, version: '2', cells: [edit(c)] }), 400, /version/)
-  assert.equal(objects.get(draftOf(nb.id)), before)
-})
-
-await test('another author gets 404, the admin cannot rewrite but can read', async () => {
-  const [c] = stored(nb.id).cells
-  const body = { id: nb.id, version: nb.version, title: 'Hijack', cells: [edit(c)] }
-  await rejects(call('nbSave', body, B), 404)
-  await rejects(call('nbSave', body, ADMIN), 404)
-  assert.equal((await call('nbGet', { id: nb.id }, ADMIN)).notebook.id, nb.id)
-  await rejects(call('nbSave', { ...body, id: 'nope' }), 404)
-})
-
-await test('title and description are checked only when provided; metadata-only save works', async () => {
-  const draft = objects.get(draftOf(nb.id))
-  await rejects(call('nbSave', { id: nb.id, version: nb.version, title: ' ' }), 400, /Title/)
-  await rejects(call('nbSave', { id: nb.id, version: nb.version, description: 'd'.repeat(2000) }), 400)
-  const r = await call('nbSave', { id: nb.id, version: nb.version, description: 'About it' })
-  assert.equal(r.notebook.description, 'About it')
+await test('save changes title and description only; the draft object is untouched', async () => {
+  const objectBefore = objects.get(draftOf(nb.id))
+  const r = await call('nbSave', { id: nb.id, version: nb.version, title: 'Retitled', description: 'A description' })
   assert.equal(r.notebook.title, 'Retitled')
+  assert.equal(r.notebook.description, 'A description')
   assert.equal(r.notebook.version, nb.version + 1)
-  assert.equal(objects.get(draftOf(nb.id)), draft, 'content untouched')
-  assert.deepEqual(r.report.cells, r.notebook.cellCount)
+  assert.equal(objects.get(draftOf(nb.id)), objectBefore)
   nb = r.notebook
+})
+
+await test('a cells field is refused: content changes only by import', async () => {
+  const objectBefore = objects.get(draftOf(nb.id))
+  const docBefore = structuredClone(docs.get(`notebooks/${nb.id}`))
+  await rejects(call('nbSave', { id: nb.id, version: nb.version, cells: [] }), 400, /importing a \.ipynb/)
+  assert.equal(objects.get(draftOf(nb.id)), objectBefore)
+  assert.deepEqual(docs.get(`notebooks/${nb.id}`), docBefore)
+})
+
+await test('version conflicts, missing version, other author and admin', async () => {
+  await rejects(call('nbSave', { id: nb.id, version: nb.version - 1, title: 'late' }), 409, /changed elsewhere/)
+  await rejects(call('nbSave', { id: nb.id, title: 'x' }), 400, /version/)
+  await rejects(call('nbSave', { id: nb.id, version: '2', title: 'x' }), 400, /version/)
+  await rejects(call('nbSave', { id: nb.id, version: nb.version, title: 'Hijack' }, B), 404)
+  await rejects(call('nbSave', { id: nb.id, version: nb.version, title: 'Hijack' }, ADMIN), 404)
+  assert.equal((await call('nbGet', { id: nb.id }, ADMIN)).notebook.id, nb.id)
 })
 
 const now = '2026-01-01T00:00:00.000Z'
@@ -286,47 +211,15 @@ objects.set(draftOf(LEGACY), '{"title":"first version","cells":[{"id":"a","kind"
 docs.set(`notebooks/${CORRUPT}`, base({ title: 'Corrupt', storedFormat: 'nbformat4' }))
 objects.set(draftOf(CORRUPT), '{not json')
 
-await test('legacy and corrupt drafts: cells are a 409, a metadata-only save works', async () => {
+await test('legacy and corrupt drafts: a metadata-only save works and the object is untouched', async () => {
   for (const id of [LEGACY, CORRUPT]) {
     const objectBefore = objects.get(draftOf(id))
-    const docBefore = structuredClone(docs.get(`notebooks/${id}`))
-    await rejects(call('nbSave', { id, version: 3, cells: [{ id: 'a', cell_type: 'code', source: 'x' }] }), 409, /Import a \.ipynb file first\./)
-    assert.deepEqual(docs.get(`notebooks/${id}`), docBefore, 'a refused save leaves the document as it was')
     const r = await call('nbSave', { id, version: 3, title: 'Renamed', description: 'ok' })
     assert.equal(r.notebook.title, 'Renamed')
     assert.equal(r.notebook.version, 4)
     assert.equal(objects.get(draftOf(id)), objectBefore)
   }
   assert.equal(docs.get(`notebooks/${LEGACY}`).storedFormat, undefined, 'legacy stays legacy')
-})
-
-await test('invalid edits and over-limit saves are 400, name the problem and store nothing', async () => {
-  const before = objects.get(draftOf(nb.id))
-  const docBefore = structuredClone(docs.get(`notebooks/${nb.id}`))
-  const bad = async (cells, pattern, config = {}) => {
-    await rejects(call('nbSave', { id: nb.id, version: nb.version, cells }, A, config), 400, pattern)
-    assert.equal(objects.get(draftOf(nb.id)), before)
-    assert.deepEqual(docs.get(`notebooks/${nb.id}`), docBefore)
-  }
-  await bad('nope', /not a list/)
-  await bad([5], /not valid/)
-  await bad([{ id: 'a', cell_type: 'sql', source: '' }], /cell_type/)
-  await bad([{ id: 'a', cell_type: 'code', source: 3 }], /source/)
-  await bad([{ id: 'a', cell_type: 'code', source: 'x'.repeat(50) }], /maxCellSourceLength/, { maxCellSourceLength: 10 })
-  await bad(
-    [{ id: 'a', cell_type: 'code', source: '' }, { id: 'b', cell_type: 'code', source: '' }],
-    /maxCellsPerNotebook/,
-    { maxCellsPerNotebook: 1 },
-  )
-  await bad([{ id: 'a', cell_type: 'code', source: 'y'.repeat(5000) }], /maxNotebookBytes/, { maxNotebookBytes: 1000 })
-})
-
-await test('an object write failure rolls the document back', async () => {
-  const before = structuredClone(docs.get(`notebooks/${nb.id}`))
-  const [c] = stored(nb.id).cells
-  failNextWrite = true
-  await assert.rejects(call('nbSave', { id: nb.id, version: nb.version, cells: [edit(c, { source: 'zzz' })] }), /storage down/)
-  assert.deepEqual(docs.get(`notebooks/${nb.id}`), before)
 })
 
 await test('delete is unchanged', async () => {

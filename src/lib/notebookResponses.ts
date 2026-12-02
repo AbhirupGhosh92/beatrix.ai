@@ -3,9 +3,9 @@
 // in the admin-only `authorEmail` of a summary.
 import type { NotebookHeader } from '../data/notebookConfig.ts'
 import { parseStoredNotebook } from './nbformat.ts'
-import type { ImportReport, NbCellEdit, NbNotebook } from './nbformat.ts'
+import type { ImportReport, NbNotebook } from './nbformat.ts'
 
-export type { ImportReport, NbCellEdit, NbNotebook }
+export type { ImportReport, NbNotebook }
 
 export type NotebookStatus = 'draft' | 'published'
 
@@ -48,7 +48,6 @@ export interface NotebookSavePayload {
   version: number
   title?: string
   description?: string
-  cells?: NbCellEdit[]
 }
 
 /** What the public page reads: header fields plus the published snapshot. */
