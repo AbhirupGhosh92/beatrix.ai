@@ -150,7 +150,7 @@ const jupyter = http.createServer((req, res) => {
   if (url.pathname === '/api/status') return send(200, { started: 'now', connections: 0, kernels: 0 })
   const m = /^\/api\/contents\/([^/]+)$/.exec(url.pathname)
   if (!m) return send(404, { message: 'no' })
-  const name = m[1]
+  const name = decodeURIComponent(m[1])
   if (req.method === 'GET') {
     const f = files.get(name)
     if (!f) return send(404, { message: 'not found' })
@@ -330,6 +330,72 @@ try {
     assert.deepEqual(await core.syncStatus(dev, ID, pushedAt), { running: true, exists: false, lastModified: null, changed: false })
     noToken(changed)
     ok('status: changed, unchanged, missing file')
+  }
+
+  // ---- chosen file names --------------------------------------------------------------------------
+  {
+    const ID3 = '2f8fad5b-d9cb-469f-a165-70867728950a'
+    const base = `http://127.0.0.1:${port}`
+    // name helpers
+    assert.equal(lib.fileNameFor({ title: 'Weekly Report', id: ID }), `weekly-report__${ID}.ipynb`)
+    for (const none of [undefined, null, '']) assert.equal(lib.fileNameFor({ title: 'Weekly Report', id: ID, fileName: none }), `weekly-report__${ID}.ipynb`)
+    assert.equal(lib.fileNameFor({ title: 't', id: ID, fileName: 'agent_loop.ipynb' }), 'agent_loop.ipynb')
+    const invalidNames = ['../x.ipynb', 'a/b.ipynb', '.hidden.ipynb', `x__${ID}.ipynb`, 'agent_loop', 'Agent.IPYNB', ' a.ipynb', 'a\\b.ipynb', 5, {}, ['a.ipynb']]
+    for (const bad of invalidNames) assert.equal(lib.fileNameFor({ title: 't', id: ID, fileName: bad }), null, JSON.stringify(bad))
+    assert.equal(lib.isSafeNotebookFileName('agent_loop.ipynb'), true)
+    assert.equal(lib.isSafeNotebookFileName('Agent Loop 2.ipynb'), true)
+    assert.equal(lib.isSafeNotebookFileName('../x.ipynb'), false)
+    ok('fileNameFor: chosen, automatic, invalid')
+
+    // chosen name used by push, status, pull and the open link
+    putNotebook(ID3, { fileName: 'agent_loop.ipynb' })
+    const out = await core.pushNotebook(dev, ID3, false)
+    assert.equal(out.file, 'agent_loop.ipynb')
+    assert.equal(out.openUrl, `${base}/lab/tree/agent_loop.ipynb`)
+    assert.ok(files.has('agent_loop.ipynb'))
+    assert.deepEqual(await core.syncStatus(dev, ID3, out.lastModified), { running: true, exists: true, lastModified: out.lastModified, changed: false })
+    const pulled = await core.pullNotebook(dev, ID3, 3)
+    assert.ok(pulled.lastModified)
+    await rejects(core.pushNotebook(dev, ID3, false), 409, /^exists/)
+    await core.pushNotebook(dev, ID3, true)
+    ok('chosen name: push, status, pull, open link, existing file refused until force')
+
+    // a name with spaces is percent-encoded in the request path and the link
+    store.get(ID3).fileName = 'Agent Loop 2.ipynb'
+    const from = seen.length
+    const oldContent = files.get('agent_loop.ipynb')
+    const spaced = await core.pushNotebook(dev, ID3, false)
+    assert.equal(spaced.file, 'Agent Loop 2.ipynb')
+    assert.equal(spaced.openUrl, `${base}/lab/tree/Agent%20Loop%202.ipynb`)
+    assert.ok(files.has('Agent Loop 2.ipynb'), 'the stub got the decoded single segment')
+    const mine = seen.slice(from).filter(([, url]) => url.startsWith('/api/contents/'))
+    assert.ok(mine.length > 0)
+    for (const [method, url] of mine) {
+      assert.ok(url.startsWith('/api/contents/Agent%20Loop%202.ipynb'), url)
+      assert.ok(!/\.\.|%2f|%5c/i.test(url) && url.split('?')[0].split('/').length === 4, url)
+      assert.ok(method === 'GET' || method === 'PUT')
+    }
+    // rename: the old file is untouched (no request names it, same stored entry)
+    assert.ok(mine.every(([, url]) => !url.includes('agent_loop')), 'a request touched the old file')
+    assert.equal(files.get('agent_loop.ipynb'), oldContent, 'the old file was replaced')
+    assert.deepEqual((await core.syncStatus(dev, ID3, spaced.lastModified)).exists, true)
+    ok('name with spaces is percent-encoded; rename pushes a second file and leaves the old one untouched')
+
+    // an invalid stored name: 409, zero requests, zero connection-file reads
+    for (const bad of invalidNames) {
+      store.get(ID3).fileName = bad
+      const r0 = requests
+      const f0 = fileReads
+      for (const op of [() => core.pushNotebook(dev, ID3, true), () => core.syncStatus(dev, ID3, null), () => core.pullNotebook(dev, ID3, store.get(ID3).version)]) {
+        await rejects(op(), 409, /^This notebook's file name is not valid\. Choose another\.$/)
+      }
+      assert.equal(requests, r0, `a request reached the stub for ${JSON.stringify(bad)}`)
+      assert.equal(fileReads, f0, `the connection file was read for ${JSON.stringify(bad)}`)
+    }
+    files.delete('agent_loop.ipynb')
+    files.delete('Agent Loop 2.ipynb')
+    store.delete(ID3)
+    ok('invalid stored names: 409 before any request or connection-file read')
   }
 
   // ---- pull ---------------------------------------------------------------------------------------
