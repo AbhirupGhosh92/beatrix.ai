@@ -10,11 +10,13 @@ interface Props {
   /** The description to publish with (empty: the server uses the first text cell). */
   description: string
   maxDescriptionLength: number
+  /** The editor holds unsaved changes: publishing copies the saved draft, so Publish waits for Save. */
+  dirty?: boolean
   /** Called with the stored status, description and version after a publish or unpublish. */
   onChanged: (status: NotebookStatus, description: string, version: number) => void
 }
 
-export default function PublishPanel({ id, status, description, maxDescriptionLength, onChanged }: Props) {
+export default function PublishPanel({ id, status, description, maxDescriptionLength, dirty = false, onChanged }: Props) {
   const [publish, { isLoading: publishing }] = usePublishNotebookMutation()
   const [unpublish, { isLoading: unpublishing }] = useUnpublishNotebookMutation()
   const chars = Array.from(description).length
@@ -48,9 +50,10 @@ export default function PublishPanel({ id, status, description, maxDescriptionLe
         </span>
       </div>
       <p className="text-meta">Publishing uses the stored notebook. The public page shows the last published snapshot: replacing the content or renaming stays private until you publish again.</p>
+      {dirty && <p className="text-meta">Save your changes before publishing: publishing uses the saved notebook.</p>}
       {tooLong && <p className="text-error">The description is over the limit.</p>}
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className="button-primary" disabled={busy || tooLong} onClick={() => void doPublish()}>
+        <button type="button" className="button-primary" disabled={busy || tooLong || dirty} onClick={() => void doPublish()}>
           {published ? 'Publish again' : 'Publish'}
         </button>
         {published && (
