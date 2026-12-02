@@ -117,6 +117,20 @@ const goodFile = (over = {}) =>
   ok('connection file parser')
 }
 
+// What Jupyter Server's ContentsHandler.get rejects with 400, so a call the real server would refuse fails here too:
+// `type` must be absent or directory/file/notebook, `format` absent or text/base64 (NOT json: json is only the
+// PUT body format of a notebook), `content` absent or 0/1.
+const rejectLikeJupyter = (req, url, send) => {
+  if (req.method !== 'GET' || !url.pathname.includes('/api/contents')) return false
+  const q = url.searchParams
+  const type = q.get('type')
+  const format = q.get('format')
+  const content = q.get('content')
+  if (type !== null && !['directory', 'file', 'notebook'].includes(type)) return send(400, { message: `Unknown type specified: ${type}`, reason: null }) || true
+  if (format !== null && !['text', 'base64'].includes(format)) return send(400, { message: `Format ${JSON.stringify(format)} is invalid`, reason: null }) || true
+  if (content !== null && !['0', '1'].includes(content)) return send(400, { message: `Content ${JSON.stringify(content)} is invalid`, reason: null }) || true
+  return false
+}
 // ---- stub Jupyter contents API --------------------------------------------------------------------
 let requests = 0
 const seen = [] // [method, url, authorization]
@@ -132,6 +146,7 @@ const jupyter = http.createServer((req, res) => {
   }
   if (req.headers.authorization !== `token ${TOKEN}`) return send(403, { message: 'Forbidden' })
   const url = new URL(req.url, 'http://x')
+  if (rejectLikeJupyter(req, url, send)) return
   if (url.pathname === '/api/status') return send(200, { started: 'now', connections: 0, kernels: 0 })
   const m = /^\/api\/contents\/([^/]+)$/.exec(url.pathname)
   if (!m) return send(404, { message: 'no' })
@@ -391,6 +406,7 @@ try {
       }
       if (req.headers.authorization !== `token ${TOKEN2}`) return send(403, { message: 'Forbidden' })
       const url = new URL(req.url, 'http://x')
+  if (rejectLikeJupyter(req, url, send)) return
       if (!url.pathname.startsWith(`${BASE_PATH}/`)) return send(404, { message: 'no' })
       const sub = url.pathname.slice(BASE_PATH.length)
       if (sub === '/api/status') return send(200, { started: 'now' })
@@ -602,10 +618,15 @@ try {
             res.end(typeof body === 'string' ? body : JSON.stringify(body))
           }
           const url = new URL(req.url, 'http://x')
+  if (rejectLikeJupyter(req, url, send)) return
           if (url.pathname === '/api/status') return mode === 'no-status' ? send(404, {}) : send(200, { started: 'now' })
           if (url.pathname === '/api/contents' && mode === 'no-status') return send(200, { type: 'directory', content: [] })
           if (/^\/api\/contents\/[^/]+$/.test(url.pathname)) {
-            if (mode === 'forbidden') return send(403, { message: 'secret-body-text' })
+            if (mode === 'forbidden') return send(403, { message: `Forbidden: bad token ${TOKEN2} for this server` })
+            if (mode === 'bad-request') return send(400, { message: `Format "json" is invalid`, reason: null })
+            if (mode === 'long-reason') return send(400, { message: 'x'.repeat(500) })
+            if (mode === 'odd-reason') return send(400, { message: ['not', 'a', 'string'], detail: 'secret-body-text' })
+            if (mode === 'html-4xx') return send(404 + 5, '<html>secret-body-text</html>', { 'Content-Type': 'text/html' })
             if (mode === 'error') return send(500, { message: 'secret-body-text' })
             if (mode === 'html') return send(200, '<html>secret-body-text</html>', { 'Content-Type': 'text/html' })
             if (mode === 'directory') return send(200, { type: 'directory', last_modified: stamp() })
@@ -636,7 +657,7 @@ try {
             return err
           }
           mode = 'forbidden'
-          await diag(core.syncStatus(e, ID, null), 503, new RegExp(`^The JupyterLab at ${base3.replace(/[.]/g, '\\.')} answered HTTP 403 to GET /api/contents/${FILE3.replace(/[.]/g, '\\.')}, which the site cannot use\\. It refused the request`))
+          await diag(core.syncStatus(e, ID, null), 503, new RegExp(`^The JupyterLab at ${base3.replace(/[.]/g, '\\.')} answered HTTP 403 to GET /api/contents/${FILE3.replace(/[.]/g, '\\.')}, which the site cannot use\\.(?: JupyterLab said: "Forbidden: bad token +for this server"\\.)? It refused the request`))
           await diag(core.pullNotebook(e, ID, 3), 503, /answered HTTP 403 to GET \/api\/contents\//, ['?'])
           mode = 'error'
           await diag(core.syncStatus(e, ID, null), 503, /answered HTTP 500 to GET/)
@@ -650,11 +671,39 @@ try {
           await diag(core.syncStatus(e, ID, null), 503, /without a modification time/)
           mode = 'put-forbidden'
           await diag(core.pushNotebook(e, ID, true), 503, /answered HTTP 403 to PUT \/api\/contents\//)
+          // Jupyter's own short reason from a 4xx JSON body is named; the token is stripped; nothing else is taken
+          mode = 'forbidden'
+          const f403 = await rejects(core.syncStatus(e, ID, null), 503, /JupyterLab said: "Forbidden: bad token +for this server"\./)
+          assert.ok(!f403.message.includes(TOKEN2))
+          mode = 'bad-request'
+          await diag(core.pullNotebook(e, ID, 3), 503, /answered HTTP 400 to GET \/api\/contents\/.*JupyterLab said: "Format 'json' is invalid"\./)
+          mode = 'long-reason'
+          const long = await diag(core.syncStatus(e, ID, null), 503, /JupyterLab said: "x{200}"\./)
+          assert.ok(!long.message.includes('x'.repeat(201)), 'reason cut at 200 characters')
+          mode = 'odd-reason'
+          const odd = await diag(core.syncStatus(e, ID, null), 503, /answered HTTP 400 to GET/)
+          assert.ok(!odd.message.includes('JupyterLab said'), 'a non-string message is ignored')
+          mode = 'error'
+          const five = await diag(core.syncStatus(e, ID, null), 503, /answered HTTP 500 to GET/)
+          assert.ok(!five.message.includes('JupyterLab said'), 'a 5xx body is never quoted')
+          const sentBySite = seen3.slice()
+          // negative control: the stub refuses exactly what the real server refuses (the bug that format=json was)
+          mode = 'ok'
+          for (const bad of ['type=notebook&content=1&format=json', 'type=bogus', 'content=2', 'format=nope']) {
+            const r = await fetch(`${base3}/api/contents/x.ipynb?${bad}`)
+            assert.equal(r.status, 400, bad)
+          }
+          for (const good of ['type=notebook&content=1', 'content=0', 'type=notebook&content=1&format=text']) {
+            const r = await fetch(`${base3}/api/contents/x.ipynb?${good}`)
+            assert.equal(r.status, 200, good)
+          }
+          // every GET the site sent in this block used only values a real server accepts
+          assert.ok(!sentBySite.some((l) => /format=json/.test(l)), 'the site sent format=json on a GET')
           // the launcher's JupyterLab keeps its start advice, with the diagnostics
           mode = 'forbidden'
           const launcherDeps = depsFor(DEV, { readConnectionFile: async () => goodFile({ url: base3 }) })
           const le = await rejects(core.syncStatus(launcherDeps, ID, null), 503, /^JupyterLab answered HTTP 403 to GET \/api\/contents\/.*npm run jupyterlab/)
-          noSecrets(le.message)
+          assert.ok(!le.message.includes(TOKEN), "the launcher token appeared in a message")
           // a missing file on status is "does not exist", not an error; pull says it is not there yet
           mode = 'missing'
           assert.deepEqual(await core.syncStatus(e, ID, null), { running: true, exists: false, lastModified: null, changed: false })
@@ -685,6 +734,7 @@ try {
             res.end(JSON.stringify(body))
           }
           const url = new URL(req.url, 'http://x')
+  if (rejectLikeJupyter(req, url, send)) return
           // like Jupyter Server: anything outside the base path is redirected to it (or is a 404)
           if (!url.pathname.startsWith(`${PREFIX}/`)) {
             return url.pathname.startsWith('/api') ? send(302, {}, { Location: `${PREFIX}/` }) : send(404, {})

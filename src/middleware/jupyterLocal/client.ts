@@ -82,19 +82,20 @@ const FOUND_TEXT: Record<Exclude<Found, number>, string> = {
  * (or a fixed description of the body), the method and the path without its query: never the token, the
  * request body or the response body. For an entered address it names that base and gives no launcher advice.
  */
-function unexpected(deps: JupyterDeps, method: string, resource: string, found: Found): JupyterError {
+function unexpected(deps: JupyterDeps, method: string, resource: string, found: Found, reason?: string): JupyterError {
   const what = typeof found === 'number' ? `HTTP ${found}` : FOUND_TEXT[found]
   const where = `${method} ${resource.split('?')[0]}`
+  const said = reason ? ` JupyterLab said: "${reason}".` : ''
   const refused =
     found === 401 || found === 403
       ? ' It refused the request: check the token in the address and that this JupyterLab accepts requests from this machine.'
       : ''
   if (deps.entered) {
-    return new JupyterError(503, `The JupyterLab at ${deps.entered.url} answered ${what} to ${where}, which the site cannot use.${refused}`)
+    return new JupyterError(503, `The JupyterLab at ${deps.entered.url} answered ${what} to ${where}, which the site cannot use.${said}${refused}`)
   }
   return new JupyterError(
     503,
-    `JupyterLab answered ${what} to ${where}, which the site cannot use.${refused} If it is not running, start it with \`npm run jupyterlab\`.`,
+    `JupyterLab answered ${what} to ${where}, which the site cannot use.${said}${refused} If it is not running, start it with \`npm run jupyterlab\`.`,
   )
 }
 
@@ -137,6 +138,28 @@ async function call(deps: JupyterDeps, conn: JupyterTarget, resource: string, in
   } catch {
     // Never the fetch error itself: its text can carry the URL.
     throw deps.entered ? unreachableEntered(deps.entered) : notRunning()
+  }
+}
+
+/**
+ * Jupyter's own short reason from a 4xx JSON error body (`{"message": "..."}`), so a refusal names itself.
+ * Only a plain string `message`, with control characters removed, every occurrence of the token removed and
+ * at most 200 characters; anything else (other statuses, HTML, arrays, other fields, unreadable bodies) gives
+ * undefined. Nothing but that one string is ever taken from a response body.
+ */
+export async function reasonOf(res: Response, token: string): Promise<string | undefined> {
+  if (res.status < 400 || res.status >= 500) return undefined
+  try {
+    const value: unknown = await res.json()
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined
+    const message = (value as Record<string, unknown>).message
+    if (typeof message !== 'string') return undefined
+    let text = message.replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ')
+    if (token) text = text.split(token).join('')
+    text = text.replace(/"/g, "'").trim().slice(0, 200)
+    return text === '' ? undefined : text
+  } catch {
+    return undefined
   }
 }
 
@@ -262,7 +285,7 @@ async function fileMeta(deps: JupyterDeps, conn: JupyterTarget, name: string): P
   const resource = `/api/contents/${name}?content=0`
   const res = await call(deps, conn, resource)
   if (res.status === 404) return { exists: false, lastModified: null }
-  if (res.status !== 200) throw unexpected(deps, 'GET', resource, res.status)
+  if (res.status !== 200) throw unexpected(deps, 'GET', resource, res.status, await reasonOf(res, conn.token))
   const model = await readJson(deps, res, 'GET', resource)
   if (model.type !== 'notebook') throw unexpected(deps, 'GET', resource, 'not-a-notebook-entry')
   if (typeof model.last_modified !== 'string') throw unexpected(deps, 'GET', resource, 'no-last-modified')
@@ -292,7 +315,7 @@ export async function pushNotebook(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ type: 'notebook', format: 'json', content: exportNotebook(stored.notebook) }),
   })
-  if (res.status !== 200 && res.status !== 201) throw unexpected(deps, 'PUT', putResource, res.status)
+  if (res.status !== 200 && res.status !== 201) throw unexpected(deps, 'PUT', putResource, res.status, await reasonOf(res, conn.token))
   const model = await readJson(deps, res, 'PUT', putResource)
   const lastModified = typeof model.last_modified === 'string' ? model.last_modified : (await fileMeta(deps, conn, name)).lastModified
   if (!lastModified) throw unexpected(deps, 'PUT', putResource, 'no-last-modified')
@@ -349,10 +372,10 @@ export async function pullNotebook(
       `The file is over the limit of ${mb} MB (maxImportBytes). In JupyterLab use Kernel > Restart Kernel and Clear Outputs, then save again.`,
     )
   }
-  const pullResource = `/api/contents/${name}?type=notebook&content=1&format=json`
+  const pullResource = `/api/contents/${name}?type=notebook&content=1`
   const res = await call(deps, conn, pullResource)
   if (res.status === 404) throw new JupyterError(404, 'The notebook is not in JupyterLab yet. Open it in JupyterLab first.')
-  if (res.status !== 200) throw unexpected(deps, 'GET', pullResource, res.status)
+  if (res.status !== 200) throw unexpected(deps, 'GET', pullResource, res.status, await reasonOf(res, conn.token))
   const declared = Number(res.headers.get('content-length'))
   if (Number.isFinite(declared) && declared > max + ENVELOPE_SLACK) throw tooLarge()
   const text = await res.text()
