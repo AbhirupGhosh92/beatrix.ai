@@ -38,6 +38,17 @@ What is accepted: `http` or `https`, host exactly `localhost`, `127.0.0.1` or `[
 
 Where the token lives: only in this browser's own local storage (key `jupyter-endpoint`) and, for each request, in two request headers to the site's own server on this machine, which uses them for that request and keeps nothing. It is never stored in the cloud, never logged, never returned, never put in a link, and never sent anywhere except to that local JupyterLab. The "Open in JupyterLab" link carries no token: your browser already holds JupyterLab's login cookie from when you opened it yourself; if JupyterLab asks you to log in, paste the token there. Deployed sites (dev and prod) show no address box and refuse the headers.
 
+## 2c. Choose the file name of a notebook
+
+By default the site names the file it puts in your JupyterLab `<title>__<id>.ipynb` (for example `test__ad8ba922-....ipynb`). You can choose the name per notebook:
+
+1. Open the notebook on the site (local run), find **File name in JupyterLab** in the JupyterLab panel, type a name such as `agent_loop` or `agent_loop.ipynb` and press **Save name**. `.ipynb` is added when missing. **Use automatic name** goes back to the default.
+2. What is accepted: a single file name of letters, digits, spaces, dots, dashes and underscores, starting with a letter, digit or underscore (not hidden), at most 100 characters including `.ipynb`; no slashes, backslashes or `..`; names that contain the automatic `__<id>` pattern are reserved. Anything else is refused with a message that never repeats what you typed.
+3. A name is **unique per author** (compared without regard to upper or lower case, because your filesystem may ignore it): if another of your notebooks already uses it, the site refuses and names that notebook.
+4. The site never overwrites a file in JupyterLab silently: if a file with that name already exists when you open the notebook, it asks first.
+5. **Renaming later moves nothing.** The old file stays in JupyterLab untouched; the panel says the notebook is now linked to the new name and offers **Push** to write it under that name.
+6. The name is stored with the notebook on the site (the notebook record, visible only to you), never in the notebook file, the published page or an export. Saving a name needs the current `blog` function (the dev function must be redeployed after this change); if it is older the panel says the name was not stored.
+
 ## 3. What the site does and does not do
 
 Does (local development only, signed in as a notebook author):
