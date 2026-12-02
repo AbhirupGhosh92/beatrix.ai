@@ -26,6 +26,22 @@
   overflow-wrap: anywhere;
 }
 
+.jupyter-panel .jupyter-filename-input {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+
+.jupyter-panel .jupyter-rename {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.jupyter-panel .jupyter-file {
+  overflow-wrap: anywhere;
+}
+
 .jupyter-panel .jupyter-source {
   overflow-wrap: anywhere;
 }

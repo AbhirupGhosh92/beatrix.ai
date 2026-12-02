@@ -5,12 +5,15 @@ import type { ReactNode } from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { parseJupyterAddress } from '../../lib/jupyterAddress.ts'
 import { clearJupyterEndpoint, setJupyterEndpoint, useJupyterEndpoint } from '../../lib/jupyterEndpointStore.ts'
+import { parseJupyterFileName } from '../../lib/jupyterFileName.ts'
+import { fileNameFor, notebookFileName } from '../../lib/jupyterLocal.ts'
 import type { ApiError } from '../../store/api.ts'
-import { checkJupyterAddress, useGetJupyterStatusQuery, usePushToJupyterMutation } from '../../store/api.ts'
+import { checkJupyterAddress, useGetJupyterStatusQuery, useGetNotebookQuery, usePushToJupyterMutation, useSaveNotebookMutation } from '../../store/api.ts'
 import { useAppDispatch } from '../../store/hooks.ts'
 import { notify } from '../../store/notifications.ts'
 import type { EndpointSource } from './JupyterEndpointForm.tsx'
 import { JupyterEndpointForm } from './JupyterEndpointForm.tsx'
+import { JupyterFileNameForm } from './JupyterFileNameForm.tsx'
 import type { SyncState } from './useJupyterSync.ts'
 import { useJupyterSync } from './useJupyterSync.ts'
 
@@ -27,16 +30,21 @@ interface ViewProps {
   form?: ReactNode
   /** Set when an address the owner entered is stored and does not answer: the panel then names it, not the launcher. */
   enteredBase?: string
+  /** The file name field and the rename notice (hook-driven, built by the wrapper). */
+  fileNameForm?: ReactNode
+  /** The file name this notebook uses in JupyterLab, shown next to Open. */
+  effectiveName?: string | null
 }
 
 /** The panel's markup for one state, without hooks (server-rendered in the UI check). */
-export function JupyterPanelView({ state, opening, onOpen, onSyncNow, onUseJupyter, onOverwrite, form, enteredBase }: ViewProps) {
+export function JupyterPanelView({ state, opening, onOpen, onSyncNow, onUseJupyter, onOverwrite, form, enteredBase, fileNameForm, effectiveName }: ViewProps) {
   const notRunning = state.kind === 'not-running'
   return (
     <section className="surface rounded-box jupyter-panel flex flex-col gap-3 p-4" aria-label="JupyterLab" data-state={state.kind}>
       <p className="text-meta-strong font-semibold">JupyterLab</p>
       <p className="text-meta">Edit this notebook in your own JupyterLab. Saving there brings it back to the site while this page is open. The site never runs notebook code.</p>
       {form}
+      {fileNameForm}
       {notRunning ? (
         <p role="status" className="jupyter-state">
           {enteredBase ? (
@@ -75,6 +83,11 @@ export function JupyterPanelView({ state, opening, onOpen, onSyncNow, onUseJupyt
         <button type="button" className="button-secondary flex items-center gap-2" disabled={notRunning || state.kind === 'syncing'} onClick={onSyncNow}>
           <RefreshCw size={16} aria-hidden="true" /> Sync now
         </button>
+        {effectiveName && (
+          <span className="text-meta jupyter-file">
+            File: <code>{effectiveName}</code>
+          </span>
+        )}
       </div>
       <p className="text-meta">The link does not carry your token: if JupyterLab asks you to log in, paste the token there.</p>
     </section>
@@ -141,10 +154,43 @@ function ActivePanel({
   source,
   running,
 }: Props & { base: string; source: EndpointSource; running: boolean }) {
-  const sync = useJupyterSync(id, siteVersion, refreshVersion)
+  // The notebook comes from the page's own cache entry (same query), so no prop is needed for its title and name.
+  const stored = useGetNotebookQuery(id).data
+  const effectiveName = stored ? fileNameFor(stored) : null
+  const sync = useJupyterSync(id, siteVersion, refreshVersion, effectiveName)
   const { open, opening } = useOpenInJupyter(base, (_id, modified) => sync.recordPush(modified))
+  const [saveNotebook, { isLoading: savingName }] = useSaveNotebookMutation()
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [nameError, setNameError] = useState<string | null>(null)
+  const [nameWarning, setNameWarning] = useState<string | null>(null)
+
+  // Saves the chosen name (null = automatic) against the current version; the function checks it again.
+  const saveName = async (fileName: string | null) => {
+    setNameError(null)
+    setNameWarning(null)
+    try {
+      const result = await saveNotebook({ id, version: siteVersion, fileName }).unwrap()
+      if ((result.notebook.fileName ?? null) !== fileName) {
+        setNameWarning('The server did not store the file name. The dev function may need to be redeployed.')
+        return
+      }
+      sync.rebaseline(siteVersion, result.notebook.version)
+    } catch (err) {
+      const apiError = err as ApiError | undefined
+      if (apiError?.status === 409 || apiError?.status === 400) setNameError(apiError.message)
+      // Anything else was reported by the error snackbar.
+    }
+  }
+  const onSaveName = (text: string) => {
+    const parsed = parseJupyterFileName(text)
+    if (!parsed.ok) {
+      setNameError(parsed.reason)
+      setNameWarning(null)
+      return
+    }
+    void saveName(parsed.name)
+  }
 
   // Resolves true when the address was accepted and stored (the form then clears its field).
   const connect = async (text: string): Promise<boolean> => {
@@ -177,6 +223,22 @@ function ActivePanel({
       state={sync.state}
       opening={opening}
       enteredBase={source === 'entered' && !running ? base : undefined}
+      effectiveName={effectiveName}
+      fileNameForm={
+        <JupyterFileNameForm
+          automaticName={stored ? notebookFileName(stored.title, stored.id) : null}
+          chosenName={stored?.fileName ?? null}
+          error={nameError}
+          warning={nameWarning}
+          busy={savingName}
+          rename={sync.rename}
+          pushing={sync.pushing}
+          canPush={running}
+          onSave={onSaveName}
+          onUseAutomatic={() => void saveName(null)}
+          onPush={() => void sync.pushRenamed()}
+        />
+      }
       form={
         <JupyterEndpointForm
           source={source}
