@@ -80,4 +80,81 @@ check('conflict has both buttons', conflict.includes('Use JupyterLab&#x27;s vers
 check('other states have no conflict buttons', !ready.includes('Overwrite') && !rejected.includes('Overwrite'))
 check('no script or raw html in any state', ![notRunning, ready, syncing, synced, rejected, conflict].some((html) => /<script|javascript:/i.test(html)))
 
+// 3. The address form (OpenSpec change jupyterlab-endpoint, D4). The form has no token prop at all; the
+//    distinctive fake token is put wherever a caller could leak it (a base, a message built from the parse)
+//    and must never reach the HTML.
+const { JupyterEndpointForm } = await import('../src/components/notebooks/JupyterEndpointForm.tsx')
+const { parseJupyterAddress, ADDRESS_REASONS } = await import('../src/lib/jupyterAddress.ts')
+const SECRET = 'tok_SECRET_VALUE_12345'
+const renderForm = (props) =>
+  renderToStaticMarkup(
+    createElement(JupyterEndpointForm, { source: null, running: true, error: null, busy: false, onConnect: async () => false, onForget: noop, ...props }),
+  )
+const panelWithForm = (state, formProps, enteredBase) =>
+  renderToStaticMarkup(
+    createElement(JupyterPanelView, {
+      state,
+      opening: false,
+      onOpen: noop,
+      onSyncNow: noop,
+      onUseJupyter: noop,
+      onOverwrite: noop,
+      enteredBase,
+      form: createElement(JupyterEndpointForm, { source: null, running: true, error: null, busy: false, onConnect: async () => false, onForget: noop, ...formProps }),
+    }),
+  )
+
+const empty = renderForm({})
+check('empty form: password input, placeholder and Connect', /type="password"/.test(empty) && empty.includes('Paste your JupyterLab URL with its token') && empty.includes('>Connect<'))
+check('empty form: no source line and no Forget', !empty.includes('Using') && !empty.includes('Forget'))
+check('empty form: the input has no value attribute', !/<input[^>]*\svalue=/.test(empty))
+
+// Each failure message: the parser's fixed reasons (early feedback) plus the check route's messages.
+const checkMessages = [
+  ...Object.values(ADDRESS_REASONS),
+  'The JupyterLab address is not valid.',
+  'Only a JupyterLab on this computer is allowed.',
+  'Cannot reach the JupyterLab at http://localhost:9000.',
+  'JupyterLab did not accept the token.',
+]
+for (const message of checkMessages) {
+  const html = renderForm({ error: message })
+  check(`error shown: ${message.slice(0, 40)}`, html.includes('role="alert"') && html.includes('aria-invalid="true"'))
+  check(`error has no token: ${message.slice(0, 40)}`, !message.includes(SECRET) && !html.includes(SECRET))
+}
+
+// The parser's reasons never carry the input, even when the pasted text is rejected after the token.
+for (const text of [`http://evil.example/lab?token=${SECRET}`, `ftp://localhost/lab?token=${SECRET}`, `http://localhost:9000/lab?token=${SECRET}\u0001`, `http://localhost@evil.example/?token=${SECRET}`]) {
+  const r = parseJupyterAddress(text)
+  check(`parse refusal carries no token: ${text.slice(0, 24)}`, !r.ok && !r.reason.includes(SECRET))
+}
+const accepted = parseJupyterAddress(`http://localhost:9000/lab?token=${SECRET}`)
+check('a good address parses to a base without the token', accepted.ok && accepted.base === 'http://localhost:9000' && !accepted.base.includes(SECRET))
+
+const connected = renderForm({ source: 'entered', base: accepted.base })
+check('connected: shows only the base and Forget', connected.includes('Using <code>http://localhost:9000</code> (address you entered)') && connected.includes('Forget') && !connected.includes('token='))
+check('connected: token absent from the HTML', !connected.includes(SECRET))
+
+const launcher = renderForm({ source: 'launcher', base: 'http://localhost:8888' })
+check('launcher source line', launcher.includes('Using the launcher&#x27;s JupyterLab') && !launcher.includes('Forget'))
+
+const enteredDown = renderForm({ source: 'entered', base: 'http://localhost:9000', running: false })
+check('entered but down: says so and does not fall back', enteredDown.includes('Cannot reach the JupyterLab you entered') && enteredDown.includes('is not used instead') && enteredDown.includes('Forget'))
+
+const busy = renderForm({ busy: true })
+check('busy disables the field and Connect', (busy.match(/disabled=""/g) ?? []).length === 2 && busy.includes('Checking...'))
+
+const panelDown = panelWithForm({ kind: 'not-running' }, { source: 'entered', base: 'http://localhost:9000', running: false }, 'http://localhost:9000')
+check('panel with entered-but-down: names the address, not the launcher command', panelDown.includes('No JupyterLab answers at <code>http://localhost:9000</code>') && !panelDown.includes('npm run jupyterlab'))
+const panelReady = panelWithForm({ kind: 'ready' }, { source: 'launcher', base: 'http://localhost:8888' })
+check('panel hints that JupyterLab may ask to log in', panelReady.includes('does not carry your token') && panelReady.includes('log in'))
+check('panel states unchanged with the form: Open enabled when ready', panelReady.includes('Open in JupyterLab') && panelReady.includes('Ready.'))
+check('no token or script anywhere in the form markup', ![empty, connected, launcher, enteredDown, busy, panelDown, panelReady].some((html) => html.includes(SECRET) || /<script|javascript:/i.test(html)))
+
+// The panel stays absent where the hand-off is unavailable: the wrapper returns null unless the status says
+// available (read from the source so a change to that guard fails here).
+const { readFileSync } = await import('node:fs')
+const panelSource = readFileSync('src/components/notebooks/JupyterPanel.tsx', 'utf8')
+check('unavailable: the wrapper renders nothing', /if \(!status\.data\?\.available\) return null/.test(panelSource))
+
 process.exit(failures ? 1 : 0)

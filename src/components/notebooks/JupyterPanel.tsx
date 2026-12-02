@@ -1,11 +1,16 @@
 'use client'
 
 import { ExternalLink, RefreshCw } from 'lucide-react'
-import { useState } from 'react'
+import type { ReactNode } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { parseJupyterAddress } from '../../lib/jupyterAddress.ts'
+import { clearJupyterEndpoint, setJupyterEndpoint, useJupyterEndpoint } from '../../lib/jupyterEndpointStore.ts'
 import type { ApiError } from '../../store/api.ts'
-import { useGetJupyterStatusQuery, usePushToJupyterMutation } from '../../store/api.ts'
+import { checkJupyterAddress, useGetJupyterStatusQuery, usePushToJupyterMutation } from '../../store/api.ts'
 import { useAppDispatch } from '../../store/hooks.ts'
 import { notify } from '../../store/notifications.ts'
+import type { EndpointSource } from './JupyterEndpointForm.tsx'
+import { JupyterEndpointForm } from './JupyterEndpointForm.tsx'
 import type { SyncState } from './useJupyterSync.ts'
 import { useJupyterSync } from './useJupyterSync.ts'
 
@@ -18,18 +23,31 @@ interface ViewProps {
   onSyncNow: () => void
   onUseJupyter: () => void
   onOverwrite: () => void
+  /** The address form (hook-driven, built by the wrapper). */
+  form?: ReactNode
+  /** Set when an address the owner entered is stored and does not answer: the panel then names it, not the launcher. */
+  enteredBase?: string
 }
 
 /** The panel's markup for one state, without hooks (server-rendered in the UI check). */
-export function JupyterPanelView({ state, opening, onOpen, onSyncNow, onUseJupyter, onOverwrite }: ViewProps) {
+export function JupyterPanelView({ state, opening, onOpen, onSyncNow, onUseJupyter, onOverwrite, form, enteredBase }: ViewProps) {
   const notRunning = state.kind === 'not-running'
   return (
     <section className="surface rounded-box jupyter-panel flex flex-col gap-3 p-4" aria-label="JupyterLab" data-state={state.kind}>
       <p className="text-meta-strong font-semibold">JupyterLab</p>
       <p className="text-meta">Edit this notebook in your own JupyterLab. Saving there brings it back to the site while this page is open. The site never runs notebook code.</p>
+      {form}
       {notRunning ? (
         <p role="status" className="jupyter-state">
-          JupyterLab is not running: start it with <code>{START_COMMAND}</code>
+          {enteredBase ? (
+            <>
+              No JupyterLab answers at <code>{enteredBase}</code>.
+            </>
+          ) : (
+            <>
+              JupyterLab is not running: start it with <code>{START_COMMAND}</code>
+            </>
+          )}
         </p>
       ) : (
         <p role="status" className="jupyter-state" data-kind={state.kind}>
@@ -58,6 +76,7 @@ export function JupyterPanelView({ state, opening, onOpen, onSyncNow, onUseJupyt
           <RefreshCw size={16} aria-hidden="true" /> Sync now
         </button>
       </div>
+      <p className="text-meta">The link does not carry your token: if JupyterLab asks you to log in, paste the token there.</p>
     </section>
   )
 }
@@ -114,13 +133,64 @@ interface Props {
   refreshVersion: () => Promise<number>
 }
 
-function ActivePanel({ id, siteVersion, refreshVersion, base }: Props & { base: string }) {
+function ActivePanel({
+  id,
+  siteVersion,
+  refreshVersion,
+  base,
+  source,
+  running,
+}: Props & { base: string; source: EndpointSource; running: boolean }) {
   const sync = useJupyterSync(id, siteVersion, refreshVersion)
   const { open, opening } = useOpenInJupyter(base, (_id, modified) => sync.recordPush(modified))
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  // Resolves true when the address was accepted and stored (the form then clears its field).
+  const connect = async (text: string): Promise<boolean> => {
+    setError(null)
+    // Early feedback with the same fixed reasons; the server checks everything again.
+    const parsed = parseJupyterAddress(text)
+    if (!parsed.ok) {
+      setError(parsed.reason)
+      return false
+    }
+    setBusy(true)
+    try {
+      const result = await checkJupyterAddress(text)
+      if (!result.ok) {
+        setError(result.message)
+        return false
+      }
+      if (!setJupyterEndpoint({ base: result.base, token: parsed.token })) {
+        setError('The address is not valid.')
+        return false
+      }
+      return true
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
     <JupyterPanelView
       state={sync.state}
       opening={opening}
+      enteredBase={source === 'entered' && !running ? base : undefined}
+      form={
+        <JupyterEndpointForm
+          source={source}
+          base={base}
+          running={running}
+          error={error}
+          busy={busy}
+          onConnect={connect}
+          onForget={() => {
+            setError(null)
+            clearJupyterEndpoint()
+          }}
+        />
+      }
       onOpen={() => void open(() => Promise.resolve({ id, version: siteVersion }))}
       onSyncNow={sync.syncNow}
       onUseJupyter={() => void sync.takeJupyterVersion()}
@@ -134,6 +204,18 @@ function ActivePanel({ id, siteVersion, refreshVersion, base }: Props & { base: 
 // Renders nothing unless the local hand-off is available (never on a deployed site).
 export default function JupyterPanel(props: Props) {
   const status = useGetJupyterStatusQuery()
+  const endpoint = useJupyterEndpoint()
+  const { refetch } = status
+  const first = useRef(true)
+  // The cache key does not include the request headers: refetch when the stored endpoint changes.
+  useEffect(() => {
+    if (first.current) {
+      first.current = false
+      return
+    }
+    void refetch()
+  }, [endpoint, refetch])
   if (!status.data?.available) return null
-  return <ActivePanel {...props} base={status.data.url ?? ''} />
+  return <ActivePanel {...props} base={status.data.url ?? ''} source={status.data.source ?? null} running={status.data.running} />
 }
+
