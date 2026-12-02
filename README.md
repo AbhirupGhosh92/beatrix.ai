@@ -150,7 +150,7 @@ The deploy pipeline never destroys data (plans that delete or replace stateful r
 | `npm run typecheck` | `next typegen && tsc --noEmit` |
 | `npm run lint:fix` | `eslint . --fix` |
 | `npm run check:blog` | `npm run functions:build && node --experimental-strip-types --no-warnings scripts/check-blog-contract.mjs` |
-| `npm run check:notebooks` | `npm run functions:build && node --experimental-strip-types --no-warnings scripts/check-notebook-doc.mjs && node --experimental-strip-types --no-warnings scripts/check-notebook-access.mjs && node --experimental-strip-types --no-warnings scripts/check-notebook-runner.mjs && node --experimental-strip-types --no-warnings scripts/check-notebook-render.mjs` |
+| `npm run check:notebooks` | `npm run functions:build && node --experimental-strip-types --no-warnings scripts/check-nbformat.mjs && node --experimental-strip-types --no-warnings scripts/check-notebook-import.mjs && node --experimental-strip-types --no-warnings scripts/check-notebook-access.mjs && node --experimental-strip-types --no-warnings scripts/check-notebook-render.mjs` |
 | `npm run check` | `npm run typecheck && npm run lint` |
 | `npm run clean` | `rm -rf .next out next-env.d.ts *.tsbuildinfo` |
 | `npm run functions:build` | `pnpm --prefix functions run build` |
@@ -225,17 +225,13 @@ src/
 │   │   │   ├── route.ts
 │   │   │   ├── [id]/
 │   │   │   │   ├── route.ts
-│   │   │   │   ├── interrupt/
+│   │   │   │   ├── export/
 │   │   │   │   │   └── route.ts
-│   │   │   │   ├── publish/
+│   │   │   │   ├── import/
 │   │   │   │   │   └── route.ts
-│   │   │   │   ├── restart/
-│   │   │   │   │   └── route.ts
-│   │   │   │   └── run/
+│   │   │   │   └── publish/
 │   │   │   │       └── route.ts
-│   │   │   ├── config/
-│   │   │   │   └── route.ts
-│   │   │   └── runner/
+│   │   │   └── config/
 │   │   │       └── route.ts
 │   │   ├── posts/
 │   │   │   └── [id]/
@@ -331,15 +327,14 @@ src/
 │   │   ├── StoreProvider.tsx
 │   │   └── ThemeToggle.tsx
 │   ├── notebooks/
-│   │   ├── CellEditor.tsx
+│   │   ├── ImportPanel.tsx
 │   │   ├── NotebookContent.tsx
-│   │   ├── NotebookEditor.tsx
 │   │   ├── NotebookList.tsx
 │   │   ├── NotebooksPage.tsx
 │   │   ├── NotebookTextCell.tsx
+│   │   ├── NotebookView.tsx
 │   │   ├── OutputView.tsx
-│   │   ├── PublishPanel.tsx
-│   │   └── RunControls.tsx
+│   │   └── PublishPanel.tsx
 │   ├── resume/
 │   │   ├── AiPanel.tsx
 │   │   ├── AttachedApplications.tsx
@@ -415,10 +410,9 @@ src/
 │   ├── jsonDefaults.ts
 │   ├── jsonTree.ts
 │   ├── navigationProgress.ts
+│   ├── nbformat.ts
 │   ├── notebookConfigSanitize.ts
-│   ├── notebookDoc.ts
 │   ├── notebookResponses.ts
-│   ├── notebookRunnerEnv.ts
 │   ├── readerPrefs.ts
 │   ├── readTime.ts
 │   ├── resumeConfigSanitize.ts
@@ -454,12 +448,7 @@ src/
 │   ├── resumeService.ts
 │   ├── routeHelpers.ts
 │   ├── sessionService.ts
-│   ├── userService.ts
-│   └── notebookRunner/
-│       ├── access.ts
-│       ├── index.ts
-│       ├── local.ts
-│       └── types.ts
+│   └── userService.ts
 ├── store/
 │   ├── api.ts
 │   ├── hooks.ts
@@ -484,7 +473,7 @@ src/
     │   ├── landing.css
     │   ├── navigation.css
     │   ├── notebook-content.css
-    │   ├── notebook-editor.css
+    │   ├── notebook-import.css
     │   ├── release-notes.css
     │   ├── rich-editor.css
     │   ├── skills-tabs.css
