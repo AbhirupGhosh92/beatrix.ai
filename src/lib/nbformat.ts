@@ -396,6 +396,26 @@ function sanitizeMetadata(raw: unknown): NbMetadata {
   return out
 }
 
+/** The shared output sanitiser for one code cell: per-output and per-cell limits, notices for what is dropped. */
+function sanitizeOutputList(rawOutputs: unknown, ctx: Ctx): NbOutput[] {
+  const { limits } = ctx
+  const list: unknown[] = Array.isArray(rawOutputs) ? rawOutputs : []
+  const outputs: NbOutput[] = []
+  const imagesLeft = { n: limits.maxImagesPerCell }
+  list.forEach((item, i) => {
+    if (i >= limits.maxOutputsPerCell) {
+      ctx.report.outputsRemoved++
+      note(ctx, 'too-many-outputs')
+      return
+    }
+    for (const out of sanitizeOutput(item, ctx, imagesLeft)) outputs.push(out)
+  })
+  if (list.length > limits.maxOutputsPerCell) {
+    outputs.push(notice(`${NOTICE_REMOVED}${list.length - limits.maxOutputsPerCell} more outputs, over the limit of ${limits.maxOutputsPerCell} per cell]`))
+  }
+  return outputs
+}
+
 function build(raw: unknown, limits: NbLimits, stored: boolean): { notebook: NbNotebook; report: ImportReport } {
   if (!isObject(raw)) throw new Error('The file is not a Jupyter notebook (it is not a JSON object).')
   const version = own(raw, 'nbformat')
@@ -461,21 +481,7 @@ function build(raw: unknown, limits: NbLimits, stored: boolean): { notebook: NbN
       cells.push({ cell_type: kind, id, metadata: {}, source })
       return
     }
-    const rawOutputs = own(raw, 'outputs')
-    const list: unknown[] = Array.isArray(rawOutputs) ? rawOutputs : []
-    const outputs: NbOutput[] = []
-    const imagesLeft = { n: limits.maxImagesPerCell }
-    list.forEach((item, i) => {
-      if (i >= limits.maxOutputsPerCell) {
-        ctx.report.outputsRemoved++
-        note(ctx, 'too-many-outputs')
-        return
-      }
-      for (const out of sanitizeOutput(item, ctx, imagesLeft)) outputs.push(out)
-    })
-    if (list.length > limits.maxOutputsPerCell) {
-      outputs.push(notice(`${NOTICE_REMOVED}${list.length - limits.maxOutputsPerCell} more outputs, over the limit of ${limits.maxOutputsPerCell} per cell]`))
-    }
+    const outputs = sanitizeOutputList(own(raw, 'outputs'), ctx)
     cells.push({ cell_type: 'code', id, metadata: {}, source, execution_count: countOf(own(raw, 'execution_count')), outputs })
   })
   ctx.report.cells = cells.length
@@ -501,6 +507,117 @@ export function sanitizeNotebook(raw: unknown, limits: NbLimits): { notebook: Nb
 /** Structure-only check of a stored notebook on every read; returns a clean copy or throws. */
 export function parseStoredNotebook(value: unknown): NbNotebook {
   return build(value, NO_LIMITS, true).notebook
+}
+
+/** A valid stored notebook with one empty code cell. */
+export function blankNotebook(): NbNotebook {
+  return {
+    nbformat: 4,
+    nbformat_minor: 5,
+    metadata: {},
+    cells: [{ cell_type: 'code', id: 'cell-1', metadata: {}, source: '', execution_count: null, outputs: [] }],
+  }
+}
+
+/** One cell as the editor sends it; `outputs` is present only to replace (or, as `[]`, clear) a code cell's outputs. */
+export interface NbCellEdit {
+  id: string
+  cell_type: 'markdown' | 'raw' | 'code'
+  source: string
+  outputs?: unknown[]
+  execution_count?: number | null
+}
+
+function copyOutputs(outputs: NbOutput[]): NbOutput[] {
+  return JSON.parse(JSON.stringify(outputs)) as NbOutput[]
+}
+
+/**
+ * Applies a cell-level edit list to a stored notebook: order from the edits, stored outputs, execution
+ * count and notice flags kept for known ids unless the edit carries `outputs` (sanitised like an import,
+ * notice flag not trusted). Throws an Error naming the problem or limit; nothing is returned then.
+ */
+export function applyEdits(stored: NbNotebook, edits: unknown, limits: NbLimits): { notebook: NbNotebook; report: ImportReport } {
+  if (!Array.isArray(edits)) throw new Error('The cells are not a list.')
+  if (edits.length > limits.maxCellsPerNotebook) {
+    throw new Error(`The notebook has ${edits.length} cells; the limit is ${limits.maxCellsPerNotebook} (maxCellsPerNotebook).`)
+  }
+  const known = new Map<string, NbCell>()
+  for (const c of stored.cells) known.set(c.id, c)
+  const ctx: Ctx = {
+    limits,
+    stored: false,
+    report: { cells: 0, outputsKept: 0, outputsRemoved: 0, outputsCut: 0, imagesRemoved: 0, removedTypes: [] },
+  }
+  const used = new Set<string>()
+  const ids: (string | null)[] = edits.map((edit) => {
+    const id = isObject(edit) ? own(edit, 'id') : undefined
+    if (typeof id === 'string' && NB_CELL_ID.test(id) && !used.has(id)) {
+      used.add(id)
+      return id
+    }
+    return null
+  })
+  let counter = 0
+  const nextId = (): string => {
+    let id: string
+    do {
+      counter++
+      id = `cell-${counter}`
+    } while (used.has(id) || known.has(id))
+    used.add(id)
+    return id
+  }
+  const cells: NbCell[] = []
+  edits.forEach((edit: unknown, index: number) => {
+    const where = `cell ${index + 1}`
+    if (!isObject(edit)) throw new Error(`The cells are not valid (${where} is not an object).`)
+    const kind = own(edit, 'cell_type')
+    if (kind !== 'markdown' && kind !== 'raw' && kind !== 'code') {
+      throw new Error(`The cells are not valid (${where} has an unknown cell_type "${typeof kind === 'string' ? cutUtf8(cleanText(kind), 40) : typeof kind}").`)
+    }
+    const rawSource = own(edit, 'source')
+    if (typeof rawSource !== 'string') throw new Error(`The cells are not valid (the source of ${where} is not text).`)
+    const source = cleanText(rawSource)
+    if (charCount(source) > limits.maxCellSourceLength) {
+      throw new Error(`The source of ${where} is over the limit of ${limits.maxCellSourceLength} characters (maxCellSourceLength).`)
+    }
+    const knownId = ids[index]
+    const id = knownId ?? nextId()
+    if (kind !== 'code') {
+      cells.push({ cell_type: kind, id, metadata: {}, source })
+      return
+    }
+    const provided = own(edit, 'outputs')
+    if (provided !== undefined) {
+      if (!Array.isArray(provided)) throw new Error(`The cells are not valid (the outputs of ${where} are not a list).`)
+      const outputs = sanitizeOutputList(provided, ctx)
+      cells.push({
+        cell_type: 'code',
+        id,
+        metadata: {},
+        source,
+        execution_count: provided.length === 0 ? null : countOf(own(edit, 'execution_count')),
+        outputs,
+      })
+      return
+    }
+    const old = knownId === null ? undefined : known.get(knownId)
+    if (old !== undefined && old.cell_type === 'code') {
+      cells.push({ cell_type: 'code', id, metadata: {}, source, execution_count: old.execution_count, outputs: copyOutputs(old.outputs) })
+      return
+    }
+    cells.push({ cell_type: 'code', id, metadata: {}, source, execution_count: null, outputs: [] })
+  })
+  ctx.report.cells = cells.length
+  const candidate: NbNotebook = { nbformat: 4, nbformat_minor: 5, metadata: sanitizeMetadata(stored.metadata), cells }
+  if (Number.isFinite(limits.maxNotebookBytes)) {
+    const size = utf8Length(JSON.stringify(candidate))
+    if (size > limits.maxNotebookBytes) {
+      throw new Error(`The notebook is ${size} bytes; the limit is ${limits.maxNotebookBytes} bytes (maxNotebookBytes).`)
+    }
+  }
+  return { notebook: parseStoredNotebook(candidate), report: ctx.report }
 }
 
 /** Splits text into the conventional nbformat line list (each line keeps its newline). */
