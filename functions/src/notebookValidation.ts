@@ -1,28 +1,24 @@
-import { DEFAULT_NOTEBOOK_LIMITS, type NotebookLimits } from "./notebookDoc";
+import { DEFAULT_NB_LIMITS, type NbLimits } from "./nbformat";
 
 // Notebook input rules. The limits come from notebook-config.json through the Next.js server; they
 // are re-validated here (a bad or missing value falls back to the default, never to "unlimited") and
 // capped by fixed maxima in code. The ranges mirror NOTEBOOK_LIMITS in src/data/notebookConfig.ts.
 
-export interface NotebookConfig extends NotebookLimits {
+export interface NotebookConfig extends NbLimits {
   maxNotebooksPerAuthor: number;
   maxImportBytes: number;
   maxOutputsPerCell: number;
   maxTitleLength: number;
   maxDescriptionLength: number;
-  runTimeoutSeconds: number;
-  maxKernels: number;
 }
 
 export const NOTEBOOK_DEFAULTS: NotebookConfig = {
-  ...DEFAULT_NOTEBOOK_LIMITS,
+  ...DEFAULT_NB_LIMITS,
   maxNotebooksPerAuthor: 100,
   maxImportBytes: 5_000_000,
   maxOutputsPerCell: 100,
   maxTitleLength: 120,
   maxDescriptionLength: 200,
-  runTimeoutSeconds: 120,
-  maxKernels: 2,
 };
 
 /** Accepted range of every numeric key (the upper bound is a hard cap in code). */
@@ -36,12 +32,8 @@ export const NOTEBOOK_RANGES: Record<keyof NotebookConfig, { min: number; max: n
   maxImagesPerCell: { min: 0, max: 50 },
   maxImportBytes: { min: 10_000, max: 8_000_000 },
   maxOutputsPerCell: { min: 1, max: 1000 },
-  maxTableRows: { min: 1, max: 5000 },
-  maxTableColumns: { min: 1, max: 200 },
   maxTitleLength: { min: 1, max: 300 },
   maxDescriptionLength: { min: 20, max: 1000 },
-  runTimeoutSeconds: { min: 1, max: 3600 },
-  maxKernels: { min: 1, max: 10 },
 };
 
 /** Reads the forwarded config; an invalid or missing key falls back to its default. */

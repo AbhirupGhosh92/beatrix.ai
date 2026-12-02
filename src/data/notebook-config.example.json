@@ -9,10 +9,6 @@
   "maxImagesPerCell": 10,
   "maxImportBytes": 5000000,
   "maxOutputsPerCell": 100,
-  "maxTableRows": 200,
-  "maxTableColumns": 50,
   "maxTitleLength": 120,
-  "maxDescriptionLength": 200,
-  "runTimeoutSeconds": 120,
-  "maxKernels": 2
+  "maxDescriptionLength": 200
 }

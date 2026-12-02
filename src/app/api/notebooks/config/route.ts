@@ -26,11 +26,8 @@ export async function GET(request: NextRequest) {
       maxImagesPerCell: config.maxImagesPerCell,
       maxImportBytes: config.maxImportBytes,
       maxOutputsPerCell: config.maxOutputsPerCell,
-      maxTableRows: config.maxTableRows,
-      maxTableColumns: config.maxTableColumns,
       maxTitleLength: config.maxTitleLength,
       maxDescriptionLength: config.maxDescriptionLength,
-      runTimeoutSeconds: config.runTimeoutSeconds,
       isAdmin: session.role === 'admin',
     }
     return NextResponse.json(body, { headers: NO_STORE })

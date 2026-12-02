@@ -20,16 +20,10 @@ export interface NotebookConfig {
   maxImportBytes: number
   /** Outputs kept per code cell; the rest are replaced by one notice. */
   maxOutputsPerCell: number
-  maxTableRows: number
-  maxTableColumns: number
   /** Characters of a notebook title. */
   maxTitleLength: number
   /** Characters of the description shown in the public list. */
   maxDescriptionLength: number
-  /** Seconds one run may take before it is interrupted. */
-  runTimeoutSeconds: number
-  /** Kernels the local runner keeps alive at once. */
-  maxKernels: number
 }
 
 /** Numeric ranges enforced by sanitizeNotebookConfig; `max` is a hard cap in code (mirrored in functions/src/notebookValidation.ts). */
@@ -43,12 +37,8 @@ export const NOTEBOOK_LIMITS = {
   maxImagesPerCell: { min: 0, max: 50 },
   maxImportBytes: { min: 10_000, max: 8_000_000 },
   maxOutputsPerCell: { min: 1, max: 1000 },
-  maxTableRows: { min: 1, max: 5000 },
-  maxTableColumns: { min: 1, max: 200 },
   maxTitleLength: { min: 1, max: 300 },
   maxDescriptionLength: { min: 20, max: 1000 },
-  runTimeoutSeconds: { min: 1, max: 3600 },
-  maxKernels: { min: 1, max: 10 },
 } as const
 
 /** What the workspace gets from GET /api/notebooks/config. */
@@ -59,13 +49,10 @@ export interface NotebookEditorConfig {
   maxOutputTextBytes: number
   maxImageBytes: number
   maxImagesPerCell: number
-  maxImportBytes?: number
-  maxOutputsPerCell?: number
-  maxTableRows: number
-  maxTableColumns: number
+  maxImportBytes: number
+  maxOutputsPerCell: number
   maxTitleLength: number
   maxDescriptionLength: number
-  runTimeoutSeconds: number
   /** Whether the caller is an admin (may list every author's notebooks). */
   isAdmin: boolean
 }
