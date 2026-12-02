@@ -97,7 +97,7 @@ import { createNotebookActions } from "./notebooks";
  *
  * Notebooks (notebooks.ts; Firestore `notebooks/{id}`, objects `notebooks/<id>/draft.json` and
  * `published.json` in this bucket; the session needs notebook:write, config = notebook-config limits):
- * nbList, nbGet, nbImport, nbRename, nbDelete, nbPublish, nbUnpublish (authors; contract in notebooks.ts) and the
+ * nbList, nbGet, nbImport, nbCreate, nbSave, nbDelete, nbPublish, nbUnpublish (authors; contract in notebooks.ts) and the
  * public, cookie-less nbHeaders and nbPublicGet.
  *              The public actions build their output from explicit field lists; the author email is
  *              never returned, `authorName` is the author's display name limited to 60 characters

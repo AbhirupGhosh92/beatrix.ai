@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { deleteNotebook, getNotebook, notebookGuard, renameNotebook } from '../../../../middleware/notebookService.ts'
+import { deleteNotebook, getNotebook, notebookGuard, readSaveBody, saveNotebook } from '../../../../middleware/notebookService.ts'
 import { NO_STORE, failure } from '../../../../middleware/routeHelpers.ts'
 
 type Context = { params: Promise<{ id: string }> }
@@ -14,17 +14,17 @@ export async function GET(request: NextRequest, { params }: Context) {
   }
 }
 
-/** Rename: `{ title, description, version }` changes the metadata only, never the content. */
+/** Save: `{ version, title?, description?, cells? }`; without `cells` only the metadata changes. */
 export async function PUT(request: NextRequest, { params }: Context) {
   try {
     const guard = await notebookGuard(request)
     if (guard instanceof NextResponse) return guard
-    const { title, description, version } = await request.json()
-    return NextResponse.json(await renameNotebook(guard.cookie, (await params).id, { title, description, version }), {
+    const { version, title, description, cells } = await readSaveBody(request)
+    return NextResponse.json(await saveNotebook(guard.cookie, (await params).id, { version, title, description, cells }), {
       headers: NO_STORE,
     })
   } catch (err) {
-    return failure(err, 'notebook rename')
+    return failure(err, 'notebook save')
   }
 }
 
