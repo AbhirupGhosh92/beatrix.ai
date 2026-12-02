@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useJupyterEndpoint } from '../../lib/jupyterEndpointStore.ts'
 import type { SyncRecord } from '../../lib/jupyterSyncDecision.ts'
 import { decideSync, readSyncRecord, writeSyncRecord } from '../../lib/jupyterSyncDecision.ts'
 import type { ApiError } from '../../store/api.ts'
@@ -31,6 +32,20 @@ export function useJupyterSync(id: string, siteVersion: number, refreshVersion: 
   const [pull] = usePullFromJupyterMutation()
   const [push] = usePushToJupyterMutation()
   const { refetch } = status
+  const endpoint = useJupyterEndpoint()
+  const firstEndpoint = useRef(true)
+  // The query's cache key does not include the endpoint headers: check again against the new JupyterLab.
+  useEffect(() => {
+    if (firstEndpoint.current) {
+      firstEndpoint.current = false
+      return
+    }
+    queueMicrotask(() => {
+      setConflict(false)
+      setRejected(null)
+      void refetch()
+    })
+  }, [endpoint, refetch])
 
   const remember = useCallback(
     (next: SyncRecord) => {
