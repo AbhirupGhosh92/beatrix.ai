@@ -7,6 +7,8 @@
   "maxOutputTextBytes": 200000,
   "maxImageBytes": 1000000,
   "maxImagesPerCell": 10,
+  "maxImportBytes": 5000000,
+  "maxOutputsPerCell": 100,
   "maxTableRows": 200,
   "maxTableColumns": 50,
   "maxTitleLength": 120,
