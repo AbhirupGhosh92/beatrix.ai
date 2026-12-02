@@ -8,3 +8,6 @@
 - A thin progress bar now shows at the top while you move between pages, so you can see the next page is on its way.
 - The before/after cards in Experience now work by touch on phones and tablets: drag the handle to compare.
 - Site editors get an editable tree view in the JSON editor, so content can be changed field by field instead of as raw text.
+- Notebooks: write Python notebooks in JupyterLab on your own computer and publish them as public pages that anyone can read at /notebook. Notebook creators can also create a notebook from the site, open it in JupyterLab, choose its file name, and have their changes come back to the site when they save.
+- Published notebooks show their code, text and saved results (text, errors and images); interactive or scripted output is left out so nothing can run in a reader's browser.
+- Security: updated the underlying framework to a version that fixes a known security advisory.
