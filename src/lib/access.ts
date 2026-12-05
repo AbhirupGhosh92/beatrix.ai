@@ -251,3 +251,12 @@ export function featureItemId(pathname: string): string | null {
 export function isFeatureEnabled(items: readonly { id: string; enabled: boolean }[], itemId: string): boolean {
   return items.some((item) => item.id === itemId && item.enabled)
 }
+
+/**
+ * Whether a request is an authenticated-API call from an opaque origin: browsers send `Origin: null`
+ * from sandboxed documents (hosted site pages). Our own pages never do, so such a call is refused
+ * before the session check. Defense in depth for the hosted-site isolation; public paths are exempt.
+ */
+export function isNullOriginApiRequest(pathname: string, origin: string | null | undefined): boolean {
+  return origin === 'null' && (pathname === '/api' || pathname.startsWith('/api/')) && !isPublicPath(pathname)
+}

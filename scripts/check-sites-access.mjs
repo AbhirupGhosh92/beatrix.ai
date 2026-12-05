@@ -1,7 +1,7 @@
 // Access matrix for static sites: roles x permissions and route policy. Run:
 // node --experimental-strip-types --no-warnings scripts/check-sites-access.mjs
 import assert from 'node:assert/strict'
-import { can, requiredPermission, isSitesRoute, isHostedSitePath, isPublicPath } from '../src/lib/access.ts'
+import { can, requiredPermission, isSitesRoute, isHostedSitePath, isPublicPath, isNullOriginApiRequest } from '../src/lib/access.ts'
 
 const roles = ['reader', 'user-base', 'user-advanced', 'admin', 'notebook-creator']
 const perms = ['site:view', 'features:basic', 'features:advanced', 'cms:write', 'blog:write', 'notebook:write', 'sites:write']
@@ -36,4 +36,11 @@ for (const path of [
 ]) {
   assert.equal(isPublicPath(path), false, `${path} must not be public`)
 }
+assert.equal(isNullOriginApiRequest('/api/resumes', 'null'), true)
+assert.equal(isNullOriginApiRequest('/api/sites', 'null'), true)
+assert.equal(isNullOriginApiRequest('/api/resumes', 'https://x.test'), false)
+assert.equal(isNullOriginApiRequest('/api/resumes', null), false)
+assert.equal(isNullOriginApiRequest('/sites/abc/f/x.js', 'null'), false)
+assert.equal(isNullOriginApiRequest('/api/site/headers', 'null'), false)
+assert.equal(isNullOriginApiRequest('/api/auth/session', 'null'), false)
 console.log('sites access checks passed')

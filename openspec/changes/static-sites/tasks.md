@@ -60,7 +60,7 @@ File set: `src/components/sites/` (new folder), `src/lib/siteUpload.ts`, `src/ap
 
 File set: `src/proxy.ts`.
 
-- [ ] 8.1 After the permission check: 404 (page rewrite or API JSON) for `isSitesRoute` paths while `getSitesConfig().enabled` is false; before the session check, for authenticated `/api/*` paths a request with `Origin: null` answers 403 (D2 defense in depth). Verify: `npm run typecheck`, `npm run lint`; a node snippet over the exported helpers (kept small and pure where possible) for the null-origin rule; report it in the final note.
+- [x] 8.1 After the permission check: 404 (page rewrite or API JSON) for `isSitesRoute` paths while `getSitesConfig().enabled` is false; before the session check, for authenticated `/api/*` paths a request with `Origin: null` answers 403 (D2 defense in depth). Verify: `npm run typecheck`, `npm run lint`; a node snippet over the exported helpers (kept small and pure where possible) for the null-origin rule; report it in the final note.
 
 ## 9. Docs, scripts and final checks (owner: architect, W4)
 
