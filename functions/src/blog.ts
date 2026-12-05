@@ -20,6 +20,7 @@ import {
 } from "./blogValidation";
 import { createEngagementActions, deleteEngagement } from "./blogEngagement";
 import { createNotebookActions } from "./notebooks";
+import { createSiteActions } from "./sites";
 
 /*
  * The whole blog backend is ONE private function, `blog`, that dispatches on `body.action`.
@@ -102,6 +103,13 @@ import { createNotebookActions } from "./notebooks";
  *              The public actions build their output from explicit field lists; the author email is
  *              never returned, `authorName` is the author's display name limited to 60 characters
  *              ("Author" when empty or containing "@").
+ *
+ * Static sites (sites.ts; Firestore `sites/{name}`, objects `<siteUid>/<setId>/<path>` in the private
+ * `<project id>-sites` bucket; the session needs sites:write, config = sites-config limits):
+ * siteList, siteGet, siteUpload, siteSave, siteDelete, sitePublish, siteUnpublish, sitePreviewToken
+ * (authors, the admin may manage any site; contract in sites.ts) and the public, cookie-less
+ * siteHeaders, sitePublicGet, sitePublicFile and sitePreviewFile (the preview one by a short-lived
+ * bearer token). Public output comes from explicit field lists; no email or storage path.
  */
 
 const POSTS = "blog_posts";
@@ -435,6 +443,8 @@ const engagement = createEngagementActions({ loadPublished, authorNames, authorF
 
 const notebooks = createNotebookActions({ authorNames, authorFallback: AUTHOR_FALLBACK });
 
+const sites = createSiteActions({ authorNames, authorFallback: AUTHOR_FALLBACK });
+
 const ACTIONS: Record<string, (body: Body) => Promise<unknown>> = {
   list,
   get,
@@ -447,6 +457,7 @@ const ACTIONS: Record<string, (body: Body) => Promise<unknown>> = {
   publicImageGet,
   ...engagement,
   ...notebooks,
+  ...sites,
 };
 
 export const blog = privateEndpoint(async (body) => {
