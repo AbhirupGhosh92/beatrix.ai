@@ -91,6 +91,12 @@ class GuardTest(unittest.TestCase):
         self.assertEqual(run_guard(plan(("google_storage_bucket", "resumes_storage", ["delete", "create"]))), 1)
         self.assertEqual(run_guard(plan(("google_storage_bucket", "resumes_storage", ["update"]))), 0)
 
+    def test_sites_bucket_cannot_be_deleted_or_replaced(self):
+        # Hosted site files are user content: protected like the blog bucket.
+        self.assertEqual(run_guard(plan(("google_storage_bucket", "sites_storage", ["delete"]))), 1)
+        self.assertEqual(run_guard(plan(("google_storage_bucket", "sites_storage", ["delete", "create"]))), 1)
+        self.assertEqual(run_guard(plan(("google_storage_bucket", "sites_storage", ["update"]))), 0)
+
     def test_blog_bucket_cannot_be_deleted_or_replaced(self):
         # Blog post images are user content: protected like the resumes bucket.
         self.assertEqual(run_guard(plan(("google_storage_bucket", "blog_storage", ["delete"]))), 1)
