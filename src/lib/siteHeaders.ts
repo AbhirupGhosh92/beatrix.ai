@@ -11,17 +11,20 @@ export const HOSTED_CSP = `sandbox ${HOSTED_SANDBOX}; frame-ancestors 'self'`
 export interface HostedHeadersInput {
   contentType: string
   cache: 'public' | 'none'
-  /** Extra headers such as Content-Length; the security, cookie and CORS headers cannot be set here. */
+  /** Only Content-Length (digits) is accepted; every other name is dropped. */
   extra?: Readonly<Record<string, string>>
 }
 
-const FORBIDDEN_EXTRA =
-  /^(content-security-policy|x-content-type-options|referrer-policy|permissions-policy|cache-control|content-type|set-cookie|access-control-.*|cross-origin-.*)$/i
+/** The only extra header a caller may add: Content-Length, written exactly like that, with digits only. */
+const ALLOWED_EXTRA = 'content-length'
+const DIGITS = /^[0-9]{1,15}$/
 
 export function hostedHeaders(input: HostedHeadersInput): Record<string, string> {
   const headers: Record<string, string> = {}
+  // An allowlist, not a denylist: every other name (X-Frame-Options, Refresh, Link, Content-Disposition,
+  // Service-Worker-Allowed, Clear-Site-Data, names with whitespace or newlines, ...) is dropped.
   for (const [name, value] of Object.entries(input.extra ?? {})) {
-    if (!FORBIDDEN_EXTRA.test(name)) headers[name] = value
+    if (name.toLowerCase() === ALLOWED_EXTRA && DIGITS.test(value)) headers['Content-Length'] = value
   }
   headers['Content-Type'] = input.contentType
   headers['Content-Security-Policy'] = HOSTED_CSP

@@ -331,6 +331,21 @@ test('hostedHeaders', () => {
   assert.ok(!names.includes('set-cookie') && !names.some((n) => n.startsWith('access-control-')))
   assert.equal(evil['Content-Security-Policy'], HOSTED_CSP)
   assert.equal(Object.keys(h).filter((n) => /^(set-cookie|access-control-)/i.test(n)).length, 0)
+  const odd = hostedHeaders({
+    contentType: 'x',
+    cache: 'none',
+    extra: {
+      'X-Frame-Options': 'DENY', Refresh: '0;url=/x', Link: '</x>; rel=preload', 'Content-Disposition': 'attachment',
+      'Service-Worker-Allowed': '/', 'Clear-Site-Data': '"cache"', 'Content-Length ': '5', 'Content-Length\n': '5',
+      'X-Custom\r\nSet-Cookie': 'a=b', 'content-length': '12',
+    },
+  })
+  assert.deepEqual(Object.keys(odd).sort(), ['Cache-Control', 'Content-Length', 'Content-Security-Policy', 'Content-Type', 'Permissions-Policy', 'Referrer-Policy', 'X-Content-Type-Options'])
+  assert.equal(odd['Content-Length'], '12')
+  assert.doesNotThrow(() => new Headers(odd))
+  for (const bad of ['5, 6', '-1', '1e3', '', ' 5', '5\n', '12345678901234567']) {
+    assert.ok(!('Content-Length' in hostedHeaders({ contentType: 'x', cache: 'none', extra: { 'Content-Length': bad } })), `bad length ${JSON.stringify(bad)}`)
+  }
   assert.equal(HOSTED_SANDBOX, 'allow-scripts allow-modals')
   for (const value of [HOSTED_SANDBOX, HOSTED_CSP]) {
     for (const flag of ['allow-same-origin', 'allow-top-navigation', 'allow-forms', 'allow-popups']) {
