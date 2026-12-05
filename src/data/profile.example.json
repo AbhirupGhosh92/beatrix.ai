@@ -489,6 +489,13 @@
         "enabled": true
       },
       {
+        "id": "sites",
+        "label": "Sites",
+        "href": "/sites",
+        "icon": "file-text",
+        "enabled": true
+      },
+      {
         "id": "bookmarks",
         "label": "Saved posts",
         "href": "/bookmarks",
