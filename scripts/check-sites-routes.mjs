@@ -24,7 +24,10 @@ const hooks = `
 const stubs = ${JSON.stringify(stubs)}
 export async function resolve(specifier, context, nextResolve) {
   if (specifier === 'server-only') return { url: 'data:text/javascript,', shortCircuit: true }
-  if (specifier === 'next/server') return { url: ${JSON.stringify(nextServer)}, shortCircuit: true }
+  if (specifier === 'next/server') {
+    const shim = 'import m from ' + ${JSON.stringify(JSON.stringify(nextServer))} + '; export const NextRequest = m.NextRequest; export const NextResponse = m.NextResponse; export default m'
+    return { url: 'data:text/javascript,' + encodeURIComponent(shim), format: 'module', shortCircuit: true }
+  }
   const resolved = await nextResolve(specifier, context)
   for (const [file, source] of Object.entries(stubs)) {
     if (resolved.url.endsWith('/middleware/' + file)) {
