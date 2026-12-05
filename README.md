@@ -161,6 +161,7 @@ The deploy pipeline never destroys data (plans that delete or replace stateful r
 | `npm run infra:recreate` | `bash scripts/recreate-environment.sh` |
 | `npm run infra:seed` | `bash scripts/seed-data.sh` |
 | `npm run infra:check` | `bash scripts/check-infra.sh` |
+| `npm run check:sites` | `npm run functions:build && node --experimental-strip-types --no-warnings scripts/check-sites-access.mjs && node --experimental-strip-types --no-warnings scripts/check-sites-core.mjs && node --experimental-strip-types --no-warnings scripts/check-sites-config.mjs && node --experimental-strip-types --no-warnings scripts/check-sites-actions.mjs && node --experimental-strip-types --no-warnings scripts/check-sites-routes.mjs && node --experimental-strip-types --no-warnings scripts/check-sites-isolation.mjs` |
 <!-- scripts:end -->
 
 ## Project structure
@@ -262,10 +263,23 @@ src/
 │   │   │       │       └── route.ts
 │   │   │       └── like/
 │   │   │           └── route.ts
-│   │   └── resumes/
+│   │   ├── resumes/
+│   │   │   ├── route.ts
+│   │   │   ├── [id]/
+│   │   │   │   └── route.ts
+│   │   │   └── config/
+│   │   │       └── route.ts
+│   │   ├── site/
+│   │   │   └── headers/
+│   │   │       └── route.ts
+│   │   └── sites/
 │   │       ├── route.ts
-│   │       ├── [id]/
-│   │       │   └── route.ts
+│   │       ├── [name]/
+│   │       │   ├── route.ts
+│   │       │   ├── preview/
+│   │       │   │   └── route.ts
+│   │       │   └── publish/
+│   │       │       └── route.ts
 │   │       └── config/
 │   │           └── route.ts
 │   ├── blog/
@@ -285,9 +299,22 @@ src/
 │   ├── posts/
 │   │   └── [id]/
 │   │       └── page.tsx
-│   └── resume-builder/
-│       ├── layout.tsx
-│       └── page.tsx
+│   ├── resume-builder/
+│   │   ├── layout.tsx
+│   │   └── page.tsx
+│   ├── site-preview/
+│   │   └── [token]/
+│   │       └── [[...path]]/
+│   │           └── route.ts
+│   └── sites/
+│       ├── page.tsx
+│       ├── [name]/
+│       │   ├── page.tsx
+│       │   └── f/
+│       │       └── [[...path]]/
+│       │           └── route.ts
+│       └── all/
+│           └── page.tsx
 ├── components/
 │   ├── admin/
 │   │   └── OrphanedResumes.tsx
@@ -382,6 +409,13 @@ src/
 │   │   ├── Skills.tsx
 │   │   ├── Stats.tsx
 │   │   └── UpcomingProjects.tsx
+│   ├── sites/
+│   │   ├── NewSiteForm.tsx
+│   │   ├── PreviewPanel.tsx
+│   │   ├── SiteList.tsx
+│   │   ├── SitesPage.tsx
+│   │   ├── SiteView.tsx
+│   │   └── UploadPicker.tsx
 │   └── ui/
 │       ├── AchievementCard.tsx
 │       ├── Avatar.tsx
@@ -406,7 +440,9 @@ src/
 │   ├── profile.example.json
 │   ├── profile.ts
 │   ├── resume-config.example.json
-│   └── resumeConfig.ts
+│   ├── resumeConfig.ts
+│   ├── sites-config.example.json
+│   └── sitesConfig.ts
 ├── hooks/
 │   ├── useAiActions.ts
 │   └── useInView.ts
@@ -443,6 +479,11 @@ src/
 │   ├── resumeForm.ts
 │   ├── resumeTypes.ts
 │   ├── resumeValidation.ts
+│   ├── siteFiles.ts
+│   ├── siteHeaders.ts
+│   ├── sitesConfigSanitize.ts
+│   ├── siteTypes.ts
+│   ├── siteUpload.ts
 │   └── resume/
 │       ├── export.ts
 │       ├── markdown.ts
@@ -472,6 +513,8 @@ src/
 │   ├── resumeService.ts
 │   ├── routeHelpers.ts
 │   ├── sessionService.ts
+│   ├── sitesConfigService.ts
+│   ├── sitesService.ts
 │   ├── userService.ts
 │   └── jupyterLocal/
 │       ├── client.ts
@@ -504,6 +547,7 @@ src/
     │   ├── notebook-jupyter.css
     │   ├── release-notes.css
     │   ├── rich-editor.css
+    │   ├── sites.css
     │   ├── skills-tabs.css
     │   ├── snackbar.css
     │   ├── surfaces.css

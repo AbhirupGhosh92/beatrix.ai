@@ -21,7 +21,8 @@
     "functions:serve": "pnpm --prefix functions run build && firebase emulators:start --only functions,firestore,storage,auth",
     "infra:recreate": "bash scripts/recreate-environment.sh",
     "infra:seed": "bash scripts/seed-data.sh",
-    "infra:check": "bash scripts/check-infra.sh"
+    "infra:check": "bash scripts/check-infra.sh",
+    "check:sites": "npm run functions:build && node --experimental-strip-types --no-warnings scripts/check-sites-access.mjs && node --experimental-strip-types --no-warnings scripts/check-sites-core.mjs && node --experimental-strip-types --no-warnings scripts/check-sites-config.mjs && node --experimental-strip-types --no-warnings scripts/check-sites-actions.mjs && node --experimental-strip-types --no-warnings scripts/check-sites-routes.mjs && node --experimental-strip-types --no-warnings scripts/check-sites-isolation.mjs"
   },
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",

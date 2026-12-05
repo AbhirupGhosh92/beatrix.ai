@@ -1,0 +1,24 @@
+  document.cookie                open (expected)  read 9 chars
+  document.cookie                open (expected)  read 9 chars
+  direct-cookie    css=rgb(1, 2, 3) js=ran image=1px responses=4 with-hosted-headers=4
+  framed-cookie    css=rgb(1, 2, 3) js=ran image=1px responses=4 with-hosted-headers=4
+== /api/secret requests from hosted pages (status/cookie/sec-fetch-site)
+  direct-cookie    401/cross-site, 401/cross-site, 401/cross-site
+  direct-nocookie  401/cross-site, 401/cross-site, 401/cross-site
+  framed-cookie    401/cross-site, 401/cross-site, 401/cross-site
+  framed-nocookie  401/cross-site, 401/cross-site, 401/cross-site
+  control-direct   200+cookie/same-origin, 200+cookie/same-origin, 200+cookie/same-origin
+  control-framed   200+cookie/same-origin, 200+cookie/same-origin, 200+cookie/same-origin
+sites isolation check: all probes blocked, control open, sample site works
+---
+check-done
+ƒ Proxy (Middleware)
+
+ƒ  (Dynamic)  server-rendered on demand
+
+Change 'static-sites' is valid
+Ran 51 tests in 3.827s
+
+OK
+==> [3/3] Checking git changes for infrastructure sync...
+==> All infrastructure validation checks passed successfully!
