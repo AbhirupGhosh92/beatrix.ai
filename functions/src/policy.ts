@@ -14,14 +14,15 @@ export type Permission =
   | "features:advanced"
   | "cms:write"
   | "blog:write"
-  | "notebook:write";
+  | "notebook:write"
+  | "sites:write";
 
 const ROLE_GRANTS: Record<Role, readonly Permission[]> = {
   reader: ["site:view"],
   "user-base": ["features:basic"],
   "user-advanced": ["features:advanced"],
-  admin: ["cms:write", "notebook:write"],
-  "notebook-creator": ["site:view", "notebook:write"],
+  admin: ["cms:write", "notebook:write", "sites:write"],
+  "notebook-creator": ["site:view", "notebook:write", "sites:write"],
 };
 
 /** Context for permissions that depend on config. */

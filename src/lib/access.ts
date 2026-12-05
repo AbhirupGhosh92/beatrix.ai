@@ -20,6 +20,7 @@ export type Permission =
   | 'cms:write'
   | 'blog:write'
   | 'notebook:write'
+  | 'sites:write'
 
 /**
  * Extra facts `can` needs for permissions that are not part of the role hierarchy. `blog:write` is
@@ -35,8 +36,8 @@ const ROLE_GRANTS: Record<Role, readonly Permission[]> = {
   reader: ['site:view'],
   'user-base': ['features:basic'],
   'user-advanced': ['features:advanced'],
-  admin: ['cms:write', 'notebook:write'],
-  'notebook-creator': ['site:view', 'notebook:write'],
+  admin: ['cms:write', 'notebook:write', 'sites:write'],
+  'notebook-creator': ['site:view', 'notebook:write', 'sites:write'],
 }
 
 export function permissionsOf(role: Role): ReadonlySet<Permission> {
@@ -80,7 +81,7 @@ export function resolveRole(entry: AllowedEmailEntry | null | undefined): Role |
 }
 
 /** Routes anyone may request without a session: the landing page, the shareable About page and the sign-in endpoints. */
-const PUBLIC_PATHS = ['/', '/about', '/api/auth/session', '/api/blog/headers', '/notebook', '/api/notebook/headers']
+const PUBLIC_PATHS = ['/', '/about', '/api/auth/session', '/api/blog/headers', '/notebook', '/api/notebook/headers', '/sites/all', '/api/site/headers']
 /** Framework assets and the files in public/ (an extension from this list). */
 const PUBLIC_PREFIXES = ['/_next/']
 const PUBLIC_FILE = /\.(?:svg|png|jpe?g|gif|webp|ico|avif|woff2?|ttf|otf|txt|xml|webmanifest|map|css|js)$/i
@@ -98,6 +99,8 @@ const ROUTE_PERMISSIONS: readonly (readonly [prefix: string, permission: Permiss
   ['/api/blog', 'blog:write'],
   ['/notebooks', 'notebook:write'],
   ['/api/notebooks', 'notebook:write'],
+  ['/sites', 'sites:write'],
+  ['/api/sites', 'sites:write'],
 ]
 
 /**
@@ -142,8 +145,35 @@ export function isPublicNotebookPath(pathname: string): boolean {
   return PUBLIC_NOTEBOOK_PATHS.some((pattern) => pattern.test(pathname))
 }
 
+/**
+ * Hosted static sites: the wrapper page `/sites/<name>`, a published file `/sites/<name>/f/<path>`
+ * and a draft preview `/site-preview/<token>/<path>` are exact anchored shapes. A path is up to 8
+ * segments of `[A-Za-z0-9._-]` (no slash inside, so no encoded slash), and a `.`/`..` segment is
+ * refused explicitly. `all` and `config` match the name shape; the routes answer 404 for reserved names.
+ */
+const SITE_NAME = '[a-z0-9-]{3,63}'
+const FILE_SEGMENT = '[A-Za-z0-9._-]{1,200}'
+const FILE_PATH = `${FILE_SEGMENT}(?:/${FILE_SEGMENT}){0,7}`
+const PUBLISHED_FILE_PATH = new RegExp(`^/sites/${SITE_NAME}/f/${FILE_PATH}$`)
+const PREVIEW_FILE_PATH = new RegExp(`^/site-preview/[A-Za-z0-9_-]{43}/${FILE_PATH}$`)
+const SITE_PAGE_PATH = new RegExp(`^/sites/${SITE_NAME}$`)
+
+function hasDotSegment(pathname: string): boolean {
+  return pathname.split('/').some((segment) => segment === '.' || segment === '..')
+}
+
+/** Whether a path is a hosted-file route (`/sites/<name>/f/<path>` or `/site-preview/<token>/<path>`). */
+export function isHostedSitePath(pathname: string): boolean {
+  return !hasDotSegment(pathname) && (PUBLISHED_FILE_PATH.test(pathname) || PREVIEW_FILE_PATH.test(pathname))
+}
+
+function isPublicSitePath(pathname: string): boolean {
+  return isHostedSitePath(pathname) || SITE_PAGE_PATH.test(pathname)
+}
+
 export function isPublicPath(pathname: string): boolean {
   return (
+    isPublicSitePath(pathname) ||
     PUBLIC_PATHS.includes(pathname) ||
     isPublicPostPath(pathname) ||
     isPublicNotebookPath(pathname) ||
@@ -199,6 +229,16 @@ export function isNotebookRoute(pathname: string): boolean {
   return matchesPrefix(pathname, '/notebooks') || matchesPrefix(pathname, '/api/notebooks')
 }
 
+/**
+ * Whether a path belongs to the static-sites authoring feature (`/sites`, `/api/sites*`) that the
+ * sites config `enabled` flag can switch off. Public paths (the list, a site page, its files, the
+ * preview and the headers endpoint) are excluded: they do their own config check.
+ */
+export function isSitesRoute(pathname: string): boolean {
+  if (isPublicPath(pathname)) return false
+  return matchesPrefix(pathname, '/sites') || matchesPrefix(pathname, '/api/sites')
+}
+
 /** The menu item id a path is tied to, or null when the path is not a switchable feature. */
 export function featureItemId(pathname: string): string | null {
   for (const [prefix, itemId] of FEATURE_ROUTES) {
@@ -210,4 +250,13 @@ export function featureItemId(pathname: string): string | null {
 /** Whether the menu item `itemId` is present and enabled. A missing item counts as off. */
 export function isFeatureEnabled(items: readonly { id: string; enabled: boolean }[], itemId: string): boolean {
   return items.some((item) => item.id === itemId && item.enabled)
+}
+
+/**
+ * Whether a request is an authenticated-API call from an opaque origin: browsers send `Origin: null`
+ * from sandboxed documents (hosted site pages). Our own pages never do, so such a call is refused
+ * before the session check. Defense in depth for the hosted-site isolation; public paths are exempt.
+ */
+export function isNullOriginApiRequest(pathname: string, origin: string | null | undefined): boolean {
+  return origin === 'null' && (pathname === '/api' || pathname.startsWith('/api/')) && !isPublicPath(pathname)
 }

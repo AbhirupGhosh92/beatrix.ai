@@ -20,3 +20,7 @@ export const resumesBucket = () =>
 /** Private bucket of blog post images (`<project id>-blog`, created by Terraform). */
 export const blogBucket = () =>
   getStorage().bucket(`${process.env.GCLOUD_PROJECT ?? process.env.GOOGLE_CLOUD_PROJECT}-blog`);
+
+/** Private bucket of hosted static sites (`<project id>-sites`, created by Terraform). */
+export const sitesBucket = () =>
+  getStorage().bucket(`${process.env.GCLOUD_PROJECT ?? process.env.GOOGLE_CLOUD_PROJECT}-sites`);

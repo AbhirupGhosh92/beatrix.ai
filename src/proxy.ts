@@ -3,9 +3,19 @@
 // routes check permissions again next to the data; this is the first line, not the only one.
 import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
-import { can, featureItemId, isBlogRoute, isFeatureEnabled, isNotebookRoute, requiredPermission } from './lib/access.ts'
+import {
+  can,
+  featureItemId,
+  isBlogRoute,
+  isFeatureEnabled,
+  isNotebookRoute,
+  isNullOriginApiRequest,
+  isSitesRoute,
+  requiredPermission,
+} from './lib/access.ts'
 import { getBlogConfig } from './middleware/blogConfigService.ts'
 import { getNotebookConfig } from './middleware/notebookConfigService.ts'
+import { getSitesConfig } from './middleware/sitesConfigService.ts'
 import { getProfile } from './middleware/profileService.ts'
 import { SESSION_COOKIE, verifySession } from './middleware/sessionService.ts'
 import type { Session } from './middleware/sessionService.ts'
@@ -18,6 +28,11 @@ export async function proxy(request: NextRequest) {
   if (!needed) return NextResponse.next()
 
   const isApi = pathname === '/api' || pathname.startsWith('/api/')
+  // A sandboxed hosted page sends `Origin: null`; it never gets to the session check (defense in
+  // depth for the hosted-site isolation, the session cookie is also SameSite=Lax).
+  if (isNullOriginApiRequest(pathname, request.headers.get('origin'))) {
+    return NextResponse.json({ error: 'Not allowed.' }, { status: 403, headers: NO_STORE })
+  }
   const home = () => {
     const url = request.nextUrl.clone()
     url.pathname = '/'
@@ -60,6 +75,15 @@ export async function proxy(request: NextRequest) {
   // The notebooks feature is switched by notebook-config.json: 404 for every role while it is off.
   // getNotebookConfig() never throws and falls back to the example (enabled).
   if (isNotebookRoute(pathname) && !(await getNotebookConfig()).enabled) {
+    return isApi
+      ? NextResponse.json({ error: 'Not found.' }, { status: 404, headers: NO_STORE })
+      : NextResponse.rewrite(new URL('/_not-found', request.url), { status: 404 })
+  }
+
+  // The static sites feature is switched by sites-config.json: 404 for every role while it is off.
+  // getSitesConfig() never throws and falls back to the example (enabled). The public hosted routes
+  // check `enabled` themselves because the proxy lets them through.
+  if (isSitesRoute(pathname) && !(await getSitesConfig()).enabled) {
     return isApi
       ? NextResponse.json({ error: 'Not found.' }, { status: 404, headers: NO_STORE })
       : NextResponse.rewrite(new URL('/_not-found', request.url), { status: 404 })

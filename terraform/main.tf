@@ -239,6 +239,40 @@ resource "google_storage_bucket" "blog_storage" {
 }
 
 # ------------------------------------------------------------------------------
+# Hosted static sites bucket (OpenSpec change `static-sites`)
+# ------------------------------------------------------------------------------
+# Only the `blog` Cloud Function (Admin SDK) touches this bucket; browsers never do. Objects are
+# `<siteUid>/<setId>/<path>`. The name must match functions/src/firebase.ts (`<project id>-sites`).
+# Same protections as the blog bucket: deleted or overwritten files stay recoverable for 30 days.
+resource "google_storage_bucket" "sites_storage" {
+  name                        = "${var.project_id}-sites"
+  location                    = var.region
+  project                     = var.project_id
+  force_destroy               = false
+  uniform_bucket_level_access = true
+  public_access_prevention    = "enforced"
+
+  versioning {
+    enabled = true
+  }
+
+  lifecycle_rule {
+    action {
+      type = "Delete"
+    }
+    condition {
+      days_since_noncurrent_time = 30
+    }
+  }
+
+  lifecycle {
+    prevent_destroy = true
+  }
+
+  depends_on = [google_project_service.enabled_services]
+}
+
+# ------------------------------------------------------------------------------
 # Firebase Security Rules (Firestore & Storage)
 # ------------------------------------------------------------------------------
 resource "google_firebaserules_ruleset" "firestore" {

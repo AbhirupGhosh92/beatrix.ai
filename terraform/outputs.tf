@@ -84,6 +84,11 @@ output "blog_bucket" {
   description = "Cloud Storage bucket name for blog post images."
 }
 
+output "sites_bucket" {
+  value       = google_storage_bucket.sites_storage.name
+  description = "Cloud Storage bucket name for hosted static sites."
+}
+
 output "python_service_account" {
   value       = google_service_account.python_runtime.email
   description = "Runtime service account of the Python AI service (Cloud Run)."

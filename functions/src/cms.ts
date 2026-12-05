@@ -11,8 +11,9 @@ export const RESUME_CONFIG_FILE = "resume-config.json";
 export const HOME_CONFIG_FILE = "home-config.json";
 export const BLOG_CONFIG_FILE = "blog-config.json";
 export const NOTEBOOK_CONFIG_FILE = "notebook-config.json";
+export const SITES_CONFIG_FILE = "sites-config.json";
 /** The config files `getConfig` may serve; mirrors CONFIG_FILES in src/data/configFiles.ts. */
-export const CONFIG_FILES = [PROFILE_FILE, RESUME_CONFIG_FILE, HOME_CONFIG_FILE, BLOG_CONFIG_FILE, NOTEBOOK_CONFIG_FILE] as const;
+export const CONFIG_FILES = [PROFILE_FILE, RESUME_CONFIG_FILE, HOME_CONFIG_FILE, BLOG_CONFIG_FILE, NOTEBOOK_CONFIG_FILE, SITES_CONFIG_FILE] as const;
 
 export interface FileInfo {
   filename: string;
@@ -41,7 +42,9 @@ export async function fileInfo(file: StorageFile, filename: string): Promise<Fil
             ? "blog-config.json (Blog)"
             : filename === NOTEBOOK_CONFIG_FILE
               ? "notebook-config.json (Notebooks)"
-              : filename;
+              : filename === SITES_CONFIG_FILE
+                ? "sites-config.json (Static sites)"
+                : filename;
   const [exists] = await file.exists();
   if (!exists) return { filename, displayName, exists: false, size: 0, updatedAt: null };
   const [meta] = await file.getMetadata();
@@ -60,7 +63,7 @@ export async function listFiles(): Promise<FileInfo[]> {
     .map((f) => f.name.slice(CMS_PREFIX.length))
     .filter((name) => FILE_NAME.test(name));
   // The resume builder, landing page and blog configs are always listed so an admin can create them from the CMS.
-  const names = Array.from(new Set([PROFILE_FILE, RESUME_CONFIG_FILE, HOME_CONFIG_FILE, BLOG_CONFIG_FILE, NOTEBOOK_CONFIG_FILE, ...found]));
+  const names = Array.from(new Set([PROFILE_FILE, RESUME_CONFIG_FILE, HOME_CONFIG_FILE, BLOG_CONFIG_FILE, NOTEBOOK_CONFIG_FILE, SITES_CONFIG_FILE, ...found]));
   return Promise.all(names.map((name) => fileInfo(cmsFile(name), name)));
 }
 
