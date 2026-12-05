@@ -23,6 +23,8 @@ import type {
 } from '../lib/blogTypes.ts'
 import type { BlogEditorConfig, BlogHeader } from '../data/blogConfig.ts'
 import type { NotebookEditorConfig, NotebookHeader } from '../data/notebookConfig.ts'
+import type { SitesEditorConfig } from '../data/sitesConfig.ts'
+import type { SiteDetail, SiteSummary, UploadPayload } from '../lib/siteTypes.ts'
 import type { ImportReport } from '../lib/nbformat.ts'
 import type { NotebookImportResult, NotebookSavePayload, NotebookSaveResult, NotebookSummary, StoredNotebook } from '../lib/notebookResponses.ts'
 import type { BuilderConfig, ResumeEnvelope, ResumeSummary } from '../lib/resumeTypes.ts'
@@ -158,7 +160,7 @@ export interface SaveResumeArg {
 export const api = createApi({
   reducerPath: 'api',
   baseQuery,
-  tagTypes: ['Session', 'Resumes', 'Resume', 'ResumeConfig', 'Applications', 'Application', 'Users', 'Owners', 'CmsFiles', 'CmsFile', 'BlogPosts', 'BlogPost', 'BlogConfig', 'BlogHeaders', 'Engagement', 'Bookmarks', 'Notebooks', 'Notebook', 'NotebookConfig', 'NotebookHeaders'],
+  tagTypes: ['Session', 'Resumes', 'Resume', 'ResumeConfig', 'Applications', 'Application', 'Users', 'Owners', 'CmsFiles', 'CmsFile', 'BlogPosts', 'BlogPost', 'BlogConfig', 'BlogHeaders', 'Engagement', 'Bookmarks', 'Notebooks', 'Notebook', 'NotebookConfig', 'NotebookHeaders', 'Sites', 'Site', 'SitesConfig'],
   endpoints: (build) => ({
     // Session: null role when logged out (401 is the normal anonymous answer, not a failure).
     getSessionRole: build.query<Role | null, void>({
@@ -172,11 +174,11 @@ export const api = createApi({
     signIn: build.mutation<{ success?: boolean }, { idToken: string }>({
       query: (body) => ({ url: '/api/auth/session', method: 'POST', body }),
       // A new session must never see the previous user's cached data.
-      invalidatesTags: ['Session', 'Resumes', 'Resume', 'ResumeConfig', 'Applications', 'Application', 'BlogPosts', 'BlogPost', 'BlogConfig', 'Engagement', 'Bookmarks', 'Notebooks', 'Notebook', 'NotebookConfig'],
+      invalidatesTags: ['Session', 'Resumes', 'Resume', 'ResumeConfig', 'Applications', 'Application', 'BlogPosts', 'BlogPost', 'BlogConfig', 'Engagement', 'Bookmarks', 'Notebooks', 'Notebook', 'NotebookConfig', 'Sites', 'Site', 'SitesConfig'],
     }),
     signOut: build.mutation<{ success?: boolean }, void>({
       query: () => ({ url: '/api/auth/session', method: 'DELETE' }),
-      invalidatesTags: ['Session', 'Resumes', 'Resume', 'ResumeConfig', 'Applications', 'Application', 'BlogPosts', 'BlogPost', 'BlogConfig', 'Engagement', 'Bookmarks', 'Notebooks', 'Notebook', 'NotebookConfig'],
+      invalidatesTags: ['Session', 'Resumes', 'Resume', 'ResumeConfig', 'Applications', 'Application', 'BlogPosts', 'BlogPost', 'BlogConfig', 'Engagement', 'Bookmarks', 'Notebooks', 'Notebook', 'NotebookConfig', 'Sites', 'Site', 'SitesConfig'],
     }),
 
     // Blog: the author's own posts (the public home headers are the one public read).
@@ -392,6 +394,46 @@ export const api = createApi({
       providesTags: ['NotebookHeaders'],
     }),
 
+    // Static sites: the author's own sites (the public pages are server rendered, not fetched here).
+    getSitesConfig: build.query<SitesEditorConfig, void>({
+      query: () => ({ url: '/api/sites/config' }),
+      providesTags: ['SitesConfig'],
+    }),
+    listSites: build.query<{ sites: SiteSummary[]; canSeeAll: boolean }, { all: boolean }>({
+      query: ({ all }) => ({ url: all ? '/api/sites?scope=all' : '/api/sites' }),
+      providesTags: ['Sites'],
+    }),
+    getSite: build.query<{ site: SiteDetail }, string>({
+      query: (name) => ({ url: `/api/sites/${encodeURIComponent(name)}` }),
+      providesTags: (_r, _e, name) => [{ type: 'Site', id: name }],
+      // The page holds the version it edits; a cached older detail must never reopen.
+      keepUnusedDataFor: 0,
+    }),
+    // No `version` creates the site; with `version` the draft files are replaced.
+    uploadSite: build.mutation<{ site: SiteDetail }, { name: string; title?: string; version?: number; upload: UploadPayload }>({
+      query: (body) => ({ url: '/api/sites', method: 'POST', body }),
+      invalidatesTags: (_r, _e, { name }) => ['Sites', { type: 'Site', id: name }],
+    }),
+    saveSite: build.mutation<{ site: SiteDetail }, { name: string; version: number; title: string }>({
+      query: ({ name, ...body }) => ({ url: `/api/sites/${encodeURIComponent(name)}`, method: 'PATCH', body }),
+      invalidatesTags: (_r, _e, { name }) => ['Sites', { type: 'Site', id: name }],
+    }),
+    publishSite: build.mutation<{ site: SiteDetail }, { name: string; version: number }>({
+      query: ({ name, version }) => ({ url: `/api/sites/${encodeURIComponent(name)}/publish`, method: 'POST', body: { version } }),
+      invalidatesTags: (_r, _e, { name }) => ['Sites', { type: 'Site', id: name }],
+    }),
+    unpublishSite: build.mutation<{ site: SiteDetail }, { name: string; version: number }>({
+      query: ({ name, version }) => ({ url: `/api/sites/${encodeURIComponent(name)}/publish`, method: 'DELETE', body: { version } }),
+      invalidatesTags: (_r, _e, { name }) => ['Sites', { type: 'Site', id: name }],
+    }),
+    deleteSite: build.mutation<{ success: boolean }, string>({
+      query: (name) => ({ url: `/api/sites/${encodeURIComponent(name)}`, method: 'DELETE' }),
+      invalidatesTags: ['Sites'],
+    }),
+    previewSite: build.mutation<{ token: string; expiresAt: string }, string>({
+      query: (name) => ({ url: `/api/sites/${encodeURIComponent(name)}/preview`, method: 'POST' }),
+    }),
+
     // Resume builder.
     getResumeConfig: build.query<BuilderConfig, void>({
       query: () => ({ url: '/api/resumes/config' }),
@@ -512,6 +554,15 @@ export const {
   usePublishNotebookMutation,
   useUnpublishNotebookMutation,
   useGetNotebookHeadersQuery,
+  useGetSitesConfigQuery,
+  useListSitesQuery,
+  useGetSiteQuery,
+  useUploadSiteMutation,
+  useSaveSiteMutation,
+  usePublishSiteMutation,
+  useUnpublishSiteMutation,
+  useDeleteSiteMutation,
+  usePreviewSiteMutation,
   useGetPostEngagementQuery,
   useLazyGetOlderCommentsQuery,
   useToggleLikeMutation,
