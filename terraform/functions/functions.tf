@@ -37,6 +37,9 @@ locals {
     "adminPurgeResumeOwner",
     "blog",
     "status",
+    "core",
+    "resumes",
+    "admin",
   ]
 
   functions = toset(local.function_names)

@@ -9,6 +9,7 @@
 //     user must be allowed to impersonate it), or point GOOGLE_APPLICATION_CREDENTIALS at its key.
 import 'server-only'
 import { GoogleAuth, Impersonated } from 'google-auth-library'
+import { functionGroup } from '../lib/functionGroups.ts'
 
 const REGION = 'us-central1'
 const TIMEOUT_MS = 10_000
@@ -71,13 +72,15 @@ async function mintAuthHeaders(audience: string): Promise<Record<string, string>
   return { Authorization: headers.get('authorization') ?? '' }
 }
 
-/** POSTs `body` as JSON to the named Cloud Function with a service identity token. */
+/** POSTs `body` as JSON to the Cloud Function serving `name`, with a service identity token. */
 export async function callCloudFunction<Response>(name: string, body: object = {}): Promise<Response> {
-  const url = functionUrl(name)
+  const group = functionGroup(name)
+  const url = functionUrl(group ?? name)
   const res = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...(await authHeaders(url)) },
-    body: JSON.stringify(body),
+    // `op` goes last so nothing in the body can choose another operation.
+    body: JSON.stringify(group ? { ...body, op: name } : body),
     cache: 'no-store',
     signal: AbortSignal.timeout(TIMEOUT_MS),
   })

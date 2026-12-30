@@ -21,6 +21,7 @@ done < <(find scripts -name '*.sh' -print0 | LC_ALL=C sort -z)
 echo "[result]   ${count} shell scripts parse"
 
 bash scripts/check-functions.sh
+node scripts/check-function-groups.mjs
 bash scripts/check-terraform-stages.sh
 bash scripts/check-pipelines.sh
 echo "[step]     Plan guard unit tests"
