@@ -14,6 +14,11 @@ export const FUNCTION_GROUPS = {
   ],
 } as const
 
+// A Map, so a name such as `toString` finds nothing.
+const GROUP_OF = new Map<string, string>(
+  Object.entries(FUNCTION_GROUPS).flatMap(([group, operations]) => operations.map((op) => [op, group] as const)),
+)
+
 export function functionGroup(operation: string): string | undefined {
-  return Object.entries(FUNCTION_GROUPS).find(([, ops]) => (ops as readonly string[]).includes(operation))?.[0]
+  return GROUP_OF.get(operation)
 }
