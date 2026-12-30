@@ -27,7 +27,7 @@ const nextConfig: NextConfig = {
   headers: async () => [
     {
       source: '/about',
-      headers: [{ key: 'Cache-Control', value: 'public, max-age=0, s-maxage=300, stale-while-revalidate=60' }],
+      headers: [{ key: 'Cache-Control', value: 'public, max-age=60, s-maxage=300, stale-while-revalidate=60' }],
     },
   ],
 }
