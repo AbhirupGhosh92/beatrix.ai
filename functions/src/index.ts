@@ -29,6 +29,7 @@ export {
   applicationCreateResume,
 } from "./applications";
 export { blog } from "./blog";
+export { core, resumes, admin } from "./groups";
 export { adminListResumeOwners, adminPurgeResumeOwner } from "./resumeAdmin";
 export { adminListFiles, adminGetFile, adminSaveFile } from "./admin";
 export { sessionCreate, sessionVerify } from "./session";

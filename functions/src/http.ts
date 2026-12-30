@@ -20,10 +20,14 @@ export const SITE_SERVER_ACCOUNT = `firebase-app-hosting-compute@${
 }.iam.gserviceaccount.com`;
 
 type Body = Record<string, unknown>;
+type Handler = (body: Body) => Promise<unknown>;
+
+/** A function, plus its handler so a grouped function (groups.ts) can run the same code. */
+export type Operation = { handler: Handler };
 
 /** A private JSON endpoint: POST only, `{...}` in, JSON out, errors as `{error: {message}}`. */
-export function privateEndpoint(handler: (body: Body) => Promise<unknown>) {
-  return onRequest({ invoker: [SITE_SERVER_ACCOUNT] }, async (req, res) => {
+export function privateEndpoint(handler: Handler) {
+  const endpoint = onRequest({ invoker: [SITE_SERVER_ACCOUNT] }, async (req, res) => {
     if (req.method !== "POST") {
       res.status(405).json({ error: { message: "POST only." } });
       return;
@@ -40,4 +44,5 @@ export function privateEndpoint(handler: (body: Body) => Promise<unknown>) {
       }
     }
   });
+  return Object.assign(endpoint, { handler });
 }

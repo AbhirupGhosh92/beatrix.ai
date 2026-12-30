@@ -300,7 +300,9 @@ you add a new resource that holds data or identity.
 ### Access control and roles
 
 Every route except `/` (and the sign-in endpoint and static files) needs a server-verified session; the
-gate is `src/proxy.ts`, backed by the private `sessionCreate` and `sessionVerify` functions. The full
+gate is `src/proxy.ts`, backed by the `sessionCreate` and `sessionVerify` operations of the private `core`
+function (the site calls grouped functions: `core`, `resumes`, `admin`, `blog`; the older single-operation
+functions stay deployed until a later change removes them). The full
 description is in `CLAUDE.md` (Access control) and the spec `openspec/specs/access-control/`.
 
 - **Roles** live in `allowed_emails/{email}.role`: `reader` (default when unset), `user-base`,
