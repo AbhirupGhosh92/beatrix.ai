@@ -102,3 +102,7 @@ export async function proxy(request: NextRequest) {
   }
   return NextResponse.next()
 }
+
+// Every path except exactly /about, which is public and cached by the CDN (see next.config.ts);
+// App Hosting does not cache routes the proxy runs on. Exclude only public paths here.
+export const config = { matcher: ['/((?!about$).*)'] }

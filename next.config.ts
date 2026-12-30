@@ -22,6 +22,14 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   agentRules: false,
   env: firebaseEnv,
+  // Let App Hosting's CDN keep the public About page (OpenSpec capability page-caching). It must
+  // also stay outside the proxy matcher in src/proxy.ts, or the CDN will not cache it.
+  headers: async () => [
+    {
+      source: '/about',
+      headers: [{ key: 'Cache-Control', value: 'public, max-age=0, s-maxage=300, stale-while-revalidate=60' }],
+    },
+  ],
 }
 
 export default nextConfig
