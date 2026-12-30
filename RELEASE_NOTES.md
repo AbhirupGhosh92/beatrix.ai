@@ -1,13 +1,2 @@
-- A new, cleaner look: one clear design shared by the light and dark themes, so switching theme only changes colors.
-- Smoother scrolling: sections fade into place, the top of the page eases away as you scroll, and a thin bar shows your progress. Everything stays still if your device is set to reduce motion.
-- Easier to read: text contrast was checked in both themes, and keyboard focus is now clearly visible.
-- A new Resume Builder workspace: rename your resume, reorder its sections by dragging, keep several summaries and pick the one to export, see a resume score, and download it from one place.
-- Clear feedback everywhere: a short message confirms each save, delete or sign-in, explains anything that went wrong, and loading screens now show placeholders instead of spinners.
-- Messages slide in and out smoothly.
-- The Job Tracker now shows which resume each application is linked to, with a link that opens it.
-- A thin progress bar now shows at the top while you move between pages, so you can see the next page is on its way.
-- The before/after cards in Experience now work by touch on phones and tablets: drag the handle to compare.
-- Site editors get an editable tree view in the JSON editor, so content can be changed field by field instead of as raw text.
-- Notebooks: write Python notebooks in JupyterLab on your own computer and publish them as public pages that anyone can read at /notebook. Notebook creators can also create a notebook from the site, open it in JupyterLab, choose its file name, and have their changes come back to the site when they save.
-- Published notebooks show their code, text and saved results (text, errors and images); interactive or scripted output is left out so nothing can run in a reader's browser.
-- Security: updated the underlying framework to a version that fixes a known security advisory.
+- Static sites: admins and notebook creators can upload an HTML file, zip or folder and publish it as a public page, kept isolated from the rest of the site.
+- The About page now loads faster on repeat visits.
