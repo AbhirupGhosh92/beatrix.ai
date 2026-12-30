@@ -7,7 +7,7 @@ Which pages shared caches such as the hosting CDN may store, and for how long, w
 ## Requirements
 
 ### Requirement: The About page is cacheable by shared caches
-`/about` SHALL be served with `Cache-Control: public, max-age=0, s-maxage=300, stale-while-revalidate=60` and without `Set-Cookie`, the same for anonymous and signed-in requests.
+`/about` SHALL be served with `Cache-Control: public, max-age=60, s-maxage=300, stale-while-revalidate=60` and without `Set-Cookie`, the same for anonymous and signed-in requests.
 
 #### Scenario: Anonymous request
 - **WHEN** an anonymous visitor requests `/about`
