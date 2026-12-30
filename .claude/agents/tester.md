@@ -19,7 +19,7 @@ The change name and the feature branch (already checked out in the worktree you 
 3. For every scenario: decide how it can be observed (command output, file content, or a browser check through the preview tools against `.claude/launch.json`, in both themes and at phone and desktop width when the scenario is visual) and check it. Use only test data and the dev server; never sign in with real credentials, never touch prod.
 4. A regression pass over the areas the proposal's Impact names.
 
-There is no test runner; never claim an automated test ran. If a scenario cannot be observed with these tools (it needs a deployed environment, a real account, or the owner), mark it NOT VERIFIABLE and say what would verify it.
+There is no test framework; run the `npm run check:blog` / `check:notebooks` / `check:sites` script that covers the change, and never claim an automated test ran that did not. If a scenario cannot be observed with these tools (it needs a deployed environment, a real account, or the owner), mark it NOT VERIFIABLE and say what would verify it.
 
 ## Verdict (your final message)
 

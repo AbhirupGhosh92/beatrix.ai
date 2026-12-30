@@ -102,7 +102,7 @@ Why two lead sessions: a subagent cannot start other agents and cannot be talked
 | Purpose | An independent verdict on whether the change does what the specs say. |
 | Does | `npm run check`, `npm run build`, `openspec validate`; checks every `#### Scenario:` by command, file content or a browser check (both themes, phone and desktop width when visual); a regression pass over the affected areas. |
 | Outputs | PASS or FAIL per scenario with evidence, what it could not check, and a suggested owner for each failure. |
-| Cannot | Edit files, fix anything, claim an automated test ran (there is no test runner). |
+| Cannot | Edit files, fix anything, claim an automated test ran that did not (there is no test framework, only the `check:*` scripts). |
 
 ### DevOps
 

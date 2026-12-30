@@ -586,6 +586,8 @@ openspec validate --all                      # check specs and in-flight changes
 
 Open a GitHub issue first (its number names the branch: `feature/12-add-login`), then run `/opsx:propose <name>`, `/opsx:apply` and `/opsx:archive` in Claude Code. The rules are in [`.claude/rules/`](.claude/rules/).
 
+Agents also have 14 on-demand software engineering rule sets as skills (from [agent-rules-books](https://github.com/ciembor/agent-rules-books), MIT); [`.claude/rules/engineering-books.md`](.claude/rules/engineering-books.md) says which to use and how to update them.
+
 An optional agent team (Product Owner, Architect, Builders, Tester, DevOps) can run this workflow for you, keeping you in charge of the proposal, the merge and releases: type `/team-po` in Claude Code and describe the feature. See [`docs/AGENT_TEAM.md`](docs/AGENT_TEAM.md).
 
 A versioned `pre-push` hook regenerates the **Scripts** and **Project structure** sections above. Enable it once per clone:
@@ -612,7 +614,7 @@ Contributions are welcome. `main` is protected, so changes land through pull req
 2. Branch as `<feature|bug|spike|hotfix>/<issue-id>-<summary>`.
 3. Run `npm run check` and `npm run build` before opening a pull request, and fill in the pull request template with the checks you actually ran.
 
-Components are function components with hooks only. There is no test runner yet, so describe how you verified your change.
+Components are function components with hooks only. There is no test framework; run the `check:blog`, `check:notebooks` or `check:sites` script for the area you changed and describe how you verified the rest.
 
 ## Security
 

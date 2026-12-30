@@ -6,7 +6,7 @@ context: |
   <feature|bug|spike|hotfix>/<issue-id>-<summary>. Components are functional (hooks only). Deployments never touch unchanged
   data or components; see docs/DEPLOYMENT.md and .claude/rules/environments.md.
   Acceptance criteria must be checkable with npm run typecheck, lint, build or a stated
-  manual browser check; there is no test runner.
+  manual browser check, or an npm run check:* script; there is no test framework.
 
 # Per-artifact rules
 rules:

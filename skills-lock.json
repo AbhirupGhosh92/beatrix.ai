@@ -1,0 +1,103 @@
+{
+  "skills": {
+    "a-philosophy-of-software-design": {
+      "commit": "893a88a6fce3a80c565bf39ac65021b43a8b2990",
+      "computedHash": "c413d23fb8f30d1d90c86b5af770ed6cff4d6eaace32c723fb22bb82f7899546",
+      "skillPath": "a-philosophy-of-software-design/SKILL.md",
+      "source": "ciembor/agent-rules-books",
+      "sourceType": "github"
+    },
+    "clean-architecture": {
+      "commit": "893a88a6fce3a80c565bf39ac65021b43a8b2990",
+      "computedHash": "1d8853dd20056026676ac7b30455fc540aeb6f018c7d6aefdd9287014297eca6",
+      "skillPath": "clean-architecture/SKILL.md",
+      "source": "ciembor/agent-rules-books",
+      "sourceType": "github"
+    },
+    "clean-code": {
+      "commit": "893a88a6fce3a80c565bf39ac65021b43a8b2990",
+      "computedHash": "710cc96e8e8d8c0553ba3ee4be008ad253ded54e5737535a8257a3494452f214",
+      "skillPath": "clean-code/SKILL.md",
+      "source": "ciembor/agent-rules-books",
+      "sourceType": "github"
+    },
+    "code-complete": {
+      "commit": "893a88a6fce3a80c565bf39ac65021b43a8b2990",
+      "computedHash": "7198c955f82f6f48bf538457b1b575e04178b74a5840b010c3ad45a708266998",
+      "skillPath": "code-complete/SKILL.md",
+      "source": "ciembor/agent-rules-books",
+      "sourceType": "github"
+    },
+    "designing-data-intensive-applications": {
+      "commit": "893a88a6fce3a80c565bf39ac65021b43a8b2990",
+      "computedHash": "f2116c114e204836811563f2af71cb775a42a6d4b0e910dd46623bd0af08e7ba",
+      "skillPath": "designing-data-intensive-applications/SKILL.md",
+      "source": "ciembor/agent-rules-books",
+      "sourceType": "github"
+    },
+    "domain-driven-design": {
+      "commit": "893a88a6fce3a80c565bf39ac65021b43a8b2990",
+      "computedHash": "7cde93eb959f0c99b08eff99d0c642fba31d36b871d07996c89ac10baca5e2a1",
+      "skillPath": "domain-driven-design/SKILL.md",
+      "source": "ciembor/agent-rules-books",
+      "sourceType": "github"
+    },
+    "domain-driven-design-distilled": {
+      "commit": "893a88a6fce3a80c565bf39ac65021b43a8b2990",
+      "computedHash": "b7a040e99f393165594232767fd4aa96d6813f028184008c5edd704429a5d259",
+      "skillPath": "domain-driven-design-distilled/SKILL.md",
+      "source": "ciembor/agent-rules-books",
+      "sourceType": "github"
+    },
+    "implementing-domain-driven-design": {
+      "commit": "893a88a6fce3a80c565bf39ac65021b43a8b2990",
+      "computedHash": "f2b3578c3b5d68111b87f21de335a990f78c7db1c7c308de4ce9a9a3b722b097",
+      "skillPath": "implementing-domain-driven-design/SKILL.md",
+      "source": "ciembor/agent-rules-books",
+      "sourceType": "github"
+    },
+    "patterns-of-enterprise-application-architecture": {
+      "commit": "893a88a6fce3a80c565bf39ac65021b43a8b2990",
+      "computedHash": "2be579aa06c07e8fa09600a230ffa20a0c99208ad5e7c5e9b022ccc81b087aed",
+      "skillPath": "patterns-of-enterprise-application-architecture/SKILL.md",
+      "source": "ciembor/agent-rules-books",
+      "sourceType": "github"
+    },
+    "refactoring": {
+      "commit": "893a88a6fce3a80c565bf39ac65021b43a8b2990",
+      "computedHash": "1ac6df461320cc390cb6f67cbf5a0f1bac73c79367ea897b44dc60d229ddcd71",
+      "skillPath": "refactoring/SKILL.md",
+      "source": "ciembor/agent-rules-books",
+      "sourceType": "github"
+    },
+    "refactoring-guru": {
+      "commit": "893a88a6fce3a80c565bf39ac65021b43a8b2990",
+      "computedHash": "ab508f9278d6ee2606675f8ce42eca3f748f48564109cabfaa26890847bfa77c",
+      "skillPath": "refactoring-guru/SKILL.md",
+      "source": "ciembor/agent-rules-books",
+      "sourceType": "github"
+    },
+    "release-it": {
+      "commit": "893a88a6fce3a80c565bf39ac65021b43a8b2990",
+      "computedHash": "86c766332ca45c90b6ed875f0e689d566dd7ed705cc0635c0af8d97094da3670",
+      "skillPath": "release-it/SKILL.md",
+      "source": "ciembor/agent-rules-books",
+      "sourceType": "github"
+    },
+    "the-pragmatic-programmer": {
+      "commit": "893a88a6fce3a80c565bf39ac65021b43a8b2990",
+      "computedHash": "8dfe6df9e32d4c220970f24ce0b7d6a782c1a7886c476b9c677bbe29ee37a5bb",
+      "skillPath": "the-pragmatic-programmer/SKILL.md",
+      "source": "ciembor/agent-rules-books",
+      "sourceType": "github"
+    },
+    "working-effectively-with-legacy-code": {
+      "commit": "893a88a6fce3a80c565bf39ac65021b43a8b2990",
+      "computedHash": "443785a0c65c25eea4b313046e3f57a063104b1a800f1d849f5cc7dd2472de64",
+      "skillPath": "working-effectively-with-legacy-code/SKILL.md",
+      "source": "ciembor/agent-rules-books",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
